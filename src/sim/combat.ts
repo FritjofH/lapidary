@@ -1,0 +1,284 @@
+import { BOSS_CONTROL, MAX_MVP, MAX_SLOW, MVP_AURA, MVP_DAMAGE, TICK, type Point } from '../data/balance';
+import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } from '../data/towers';
+import type { CreepKind, Wave } from '../data/waves';
+import { AIR_TRACK, type Track } from './grid';
+import { random, type GameState, type Tower } from './state';
+
+type Of<K extends Effect['k']> = Extract<Effect, { k: K }>;
+const find = <K extends Effect['k']>(def: TowerDef, k: K) => def.effects.find((e) => e.k === k) as Of<K> | undefined;
+const all = <K extends Effect['k']>(def: TowerDef, k: K) => def.effects.filter((e) => e.k === k) as Of<K>[];
+
+interface Timed { value: number; left: number }
+const DEBUFF_TIME = 3;
+const POISON_TIME = 5;
+const SHOT_SPEED = 14;
+
+export interface Creep {
+  id: number;
+  kind: CreepKind;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  armor: number;
+  magic: number;
+  bounty: number;
+  leak: number;
+  air: boolean;
+  dist: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  slow: Timed;
+  shred: Timed;
+  poison: Timed & { by: Fighter | null };
+  stun: number;
+  /** From auras, worked out every tick. */
+  curse: Record<CurseStat, number>;
+  gone: boolean;
+}
+
+/** A tower with its auras applied. The maze is fixed during a wave, so this is worked out once. */
+export interface Fighter {
+  tower: Tower;
+  def: TowerDef;
+  damage: number;
+  interval: number;
+  range: number;
+  crits: { chance: number; mult: number }[];
+}
+
+export interface Shot { from: Fighter; to: Creep; left: number; time: number }
+
+export type CombatEvent =
+  | { type: 'shot'; tower: Tower }
+  | { type: 'hit'; x: number; y: number; air: boolean; kind: string; crit: boolean; damage: number }
+  | { type: 'bolt'; points: (Point & { air: boolean })[] }
+  | { type: 'death'; creep: Creep; gold: number; lucky: boolean }
+  | { type: 'mend' }
+  | { type: 'leak'; damage: number };
+
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Strongest aura of each kind wins; auras of one kind do not add up. */
+export function buildFighters(towers: readonly Tower[]): Fighter[] {
+  const best = (t: Tower, stat: AuraStat) => {
+    let amount = 0;
+    for (const o of towers)
+      for (const e of all(TOWERS[o.kind], 'aura'))
+        if (e.stat === stat && distance(o, t) <= e.radius) amount = Math.max(amount, e.amount);
+    return amount;
+  };
+  return towers.map((tower) => {
+    const def = TOWERS[tower.kind];
+    const nearMaster = towers.some((o) => o !== tower && o.mvp >= MAX_MVP && distance(o, tower) <= MVP_AURA.radius);
+    const crits = all(def, 'crit').map(({ chance, mult }) => ({ chance, mult }));
+    const critAura = best(tower, 'crit');
+    if (critAura > 0) crits.push({ chance: critAura, mult: 2 });
+    return {
+      tower, def, crits,
+      damage: def.damage * (1 + best(tower, 'damage') + tower.mvp * MVP_DAMAGE + (nearMaster ? MVP_AURA.amount : 0)),
+      interval: def.rate / (1 + best(tower, 'speed')),
+      range: def.range + best(tower, 'range'),
+    };
+  });
+}
+
+/** Physical damage multiplier. Armour below zero adds damage, up to double. */
+export const armorFactor = (armor: number) => (armor >= 0 ? 1 / (1 + 0.06 * armor) : 2 - Math.pow(0.94, -armor));
+
+/** One running wave. It writes kills, gold and castle damage straight to the game state. */
+export class Combat {
+  readonly creeps: Creep[] = [];
+  readonly shots: Shot[] = [];
+  readonly fighters: Fighter[];
+  readonly events: CombatEvent[] = [];
+  private spawned = 0;
+  private untilSpawn = 0;
+  private readonly cursers: Fighter[];
+  private readonly burners: Fighter[];
+
+  constructor(private readonly state: GameState, private readonly wave: Wave, readonly ground: Track) {
+    this.fighters = buildFighters(state.towers);
+    this.cursers = this.fighters.filter((f) => find(f.def, 'curse'));
+    this.burners = this.fighters.filter((f) => find(f.def, 'burn'));
+    for (const t of state.towers) { t.waveDamage = 0; t.cooldown = 0; }
+  }
+
+  get done() { return this.spawned === this.wave.count && this.creeps.length === 0; }
+  get remaining() { return this.wave.count - this.spawned + this.creeps.length; }
+
+  tick() {
+    this.spawn();
+    for (const c of this.creeps) this.move(c);
+    for (const f of this.burners) this.burn(f);
+    for (const f of this.fighters) this.attack(f);
+    this.landShots();
+    for (const c of this.creeps) this.suffer(c);
+    this.sweep();
+  }
+
+  private spawn() {
+    this.untilSpawn -= TICK;
+    if (this.spawned === this.wave.count || this.untilSpawn > 0) return;
+    this.untilSpawn = this.wave.gap;
+    const w = this.wave, air = w.kind === 'flying';
+    this.creeps.push({
+      id: this.spawned++, kind: w.kind, hp: w.hp, maxHp: w.hp, speed: w.speed, armor: w.armor, magic: w.magic,
+      bounty: w.bounty, leak: w.leak, air, dist: 0, ...(air ? AIR_TRACK : this.ground).at(0),
+      slow: { value: 0, left: 0 }, shred: { value: 0, left: 0 }, poison: { value: 0, left: 0, by: null }, stun: 0,
+      curse: { slow: 0, armor: 0, magic: 0 }, gone: false,
+    });
+  }
+
+  private move(c: Creep) {
+    this.applyCurses(c);
+    if (c.stun > 0) { c.stun -= TICK; return; }
+    const control = c.kind === 'boss' ? BOSS_CONTROL : 1;
+    const slow = Math.min(MAX_SLOW, Math.max(c.slow.value, c.curse.slow)) * control;
+    c.dist += c.speed * (1 - slow) * TICK;
+    const track = c.air ? AIR_TRACK : this.ground;
+    Object.assign(c, track.at(c.dist));
+    if (c.dist < track.length) return;
+    c.gone = true;
+    this.state.castle = Math.max(0, this.state.castle - c.leak);
+    this.state.leaks++;
+    this.events.push({ type: 'leak', damage: c.leak });
+  }
+
+  private applyCurses(c: Creep) {
+    c.curse.slow = c.curse.armor = c.curse.magic = 0;
+    for (const f of this.cursers)
+      for (const e of all(f.def, 'curse'))
+        if ((c.air || !e.airOnly) && distance(f.tower, c) <= e.radius) c.curse[e.stat] = Math.max(c.curse[e.stat], e.amount);
+  }
+
+  private burn(f: Fighter) {
+    const { dps, radius } = find(f.def, 'burn')!;
+    const scale = f.def.damage > 0 ? f.damage / f.def.damage : 1 + f.tower.mvp * MVP_DAMAGE;
+    for (const c of this.creeps) if (distance(f.tower, c) <= radius) this.hurtMagic(f, c, dps * scale * TICK);
+  }
+
+  private attack(f: Fighter) {
+    if (f.def.damage === 0) return;
+    f.tower.cooldown -= TICK;
+    if (f.tower.cooldown > 0) return;
+    const targets = this.creeps.filter((c) => !c.gone && distance(f.tower, c) <= f.range);
+    if (targets.length === 0) { f.tower.cooldown = 0; return; }
+    targets.sort((a, b) => b.dist - a.dist);
+    // Carry the overshoot, so fast attackers are not rounded to whole ticks.
+    f.tower.cooldown += f.interval;
+    for (const to of targets.slice(0, find(f.def, 'multi')?.targets ?? 1)) {
+      const time = Math.max(TICK, distance(f.tower, to) / SHOT_SPEED);
+      this.shots.push({ from: f, to, left: time, time });
+    }
+    this.events.push({ type: 'shot', tower: f.tower });
+  }
+
+  private landShots() {
+    let kept = 0;
+    for (const shot of this.shots) {
+      shot.left -= TICK;
+      if (shot.left > 0) this.shots[kept++] = shot;
+      else if (!shot.to.gone) this.land(shot);
+    }
+    this.shots.length = kept;
+  }
+
+  private land({ from: f, to }: Shot) {
+    let mult = 1;
+    for (const c of f.crits) if (random(this.state) < c.chance) mult = Math.max(mult, c.mult);
+    const crit = mult > 1;
+    if (to.air) mult *= find(f.def, 'airBonus')?.mult ?? 1;
+    const damage = f.damage * mult;
+    this.debuff(f, to);
+    this.hurtPhysical(f, to, damage);
+    this.events.push({ type: 'hit', x: to.x, y: to.y, air: to.air, kind: f.def.id, crit, damage });
+    const cleave = find(f.def, 'cleave');
+    if (cleave) for (const c of this.near(to, cleave.radius)) this.hurtPhysical(f, c, damage * cleave.pct);
+    this.tryChain(f, to);
+  }
+
+  private debuff(f: Fighter, c: Creep) {
+    const slow = find(f.def, 'slow');
+    if (slow) for (const t of [c, ...(slow.splash ? this.near(c, slow.splash) : [])]) strengthen(t.slow, slow.pct, DEBUFF_TIME);
+    const shred = find(f.def, 'armor');
+    if (shred) strengthen(c.shred, shred.amount, DEBUFF_TIME);
+    const poison = find(f.def, 'poison');
+    if (poison && strengthen(c.poison, poison.dps, POISON_TIME)) c.poison.by = f;
+    const stun = find(f.def, 'stun');
+    if (stun && random(this.state) < stun.chance) c.stun = Math.max(c.stun, stun.time * (c.kind === 'boss' ? BOSS_CONTROL : 1));
+  }
+
+  private near(c: Creep, radius: number) {
+    return this.creeps.filter((o) => o !== c && !o.gone && o.air === c.air && distance(o, c) <= radius);
+  }
+
+  private tryChain(f: Fighter, first: Creep) {
+    const chain = find(f.def, 'chain');
+    if (!chain || random(this.state) >= chain.chance) return;
+    const struck = [first];
+    while (struck.length < chain.targets) {
+      const last = struck[struck.length - 1];
+      const next = this.creeps.find((c) => !c.gone && !struck.includes(c) && distance(c, last) <= 4);
+      if (!next) break;
+      struck.push(next);
+    }
+    for (const c of struck) this.hurtMagic(f, c, chain.damage);
+    this.events.push({ type: 'bolt', points: [{ x: f.tower.x, y: f.tower.y, air: false }, ...struck.map(({ x, y, air }) => ({ x, y, air }))] });
+  }
+
+  private suffer(c: Creep) {
+    if (c.poison.left > 0 && c.poison.by) this.hurtMagic(c.poison.by, c, c.poison.value * TICK);
+    for (const t of [c.slow, c.shred, c.poison]) {
+      t.left -= TICK;
+      if (t.left <= 0) t.value = 0;
+    }
+  }
+
+  private hurtPhysical(f: Fighter, c: Creep, damage: number) {
+    this.hurt(f, c, damage * armorFactor(c.armor - c.shred.value - c.curse.armor));
+  }
+
+  private hurtMagic(f: Fighter, c: Creep, damage: number) {
+    this.hurt(f, c, damage * (1 - Math.max(-0.5, c.magic - c.curse.magic)));
+  }
+
+  private hurt(f: Fighter, c: Creep, amount: number) {
+    if (c.gone) return;
+    const dealt = Math.min(c.hp, amount);
+    c.hp -= dealt;
+    f.tower.waveDamage += dealt;
+    f.tower.totalDamage += dealt;
+    if (c.hp <= 1e-6) this.kill(f, c);
+  }
+
+  private kill(f: Fighter, c: Creep) {
+    c.gone = true;
+    f.tower.kills++;
+    this.state.kills++;
+    const greed = find(f.def, 'greed');
+    const lucky = greed !== undefined && random(this.state) < greed.chance;
+    const gold = c.bounty * (lucky ? greed.mult : 1);
+    this.state.gold += gold;
+    this.events.push({ type: 'death', creep: c, gold, lucky });
+    const mend = find(f.def, 'mend');
+    if (!mend || random(this.state) >= mend.chance) return;
+    this.state.castle++;
+    this.events.push({ type: 'mend' });
+  }
+
+  private sweep() {
+    let kept = 0;
+    for (const c of this.creeps) if (!c.gone) this.creeps[kept++] = c;
+    this.creeps.length = kept;
+  }
+}
+
+/** Refresh a timed debuff unless a stronger one is running. */
+function strengthen(t: Timed, value: number, time: number): boolean {
+  if (value < t.value) return false;
+  t.value = value;
+  t.left = time;
+  return true;
+}

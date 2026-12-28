@@ -1,0 +1,33 @@
+import { CASTLE_HP, GEMS_PER_ROUND, MAX_MVP } from '../data/balance';
+import { TOWERS } from '../data/towers';
+import type { Game } from './game';
+import { cellIndex, findRoute, isReserved } from './grid';
+import { STONE } from './state';
+
+/** Everything that must hold at any moment of any game. Returns the broken rules. */
+export function brokenRules(game: Game): string[] {
+  const s = game.state, bad: string[] = [];
+  const rule = (ok: boolean, text: string) => { if (!ok) bad.push(text); };
+  const fresh = s.towers.filter((t) => t.fresh).length;
+
+  rule(findRoute(s.cells) !== null, 'the path is sealed');
+  rule(s.gold >= 0 && Number.isFinite(s.gold), `gold is ${s.gold}`);
+  rule(s.castle >= 0 && Number.isFinite(s.castle), `castle is ${s.castle}`);
+  rule(s.phase === 'wave' || s.castle <= CASTLE_HP, `castle is over full: ${s.castle}`);
+  rule(fresh === (s.phase === 'choose' ? GEMS_PER_ROUND : s.phase === 'place' ? Math.min(fresh, GEMS_PER_ROUND - 1) : 0), `${fresh} new gems in phase ${s.phase}`);
+  rule((s.phase === 'lost') === (s.castle === 0), `phase ${s.phase} with castle ${s.castle}`);
+  rule(new Set(s.towers.map((t) => t.id)).size === s.towers.length, 'two towers share an id');
+  for (const t of s.towers) {
+    rule(TOWERS[t.kind] !== undefined, `unknown tower ${t.kind}`);
+    rule(s.cells[cellIndex(t.x, t.y)] === t.id, `tower ${t.id} is not on its cell`);
+    rule(!isReserved(t.x, t.y), `tower ${t.id} stands on the path's own ground`);
+    rule(t.mvp >= 0 && t.mvp <= MAX_MVP, `tower ${t.id} has ${t.mvp} MVP stacks`);
+    rule(Number.isFinite(t.totalDamage), `tower ${t.id} has damage ${t.totalDamage}`);
+  }
+  rule(s.cells.filter((c) => c !== 0 && c !== STONE).length === s.towers.length, 'a cell points to a tower that is gone');
+  for (const c of game.combat?.creeps ?? []) {
+    rule(Number.isFinite(c.hp) && c.hp <= c.maxHp, `creep ${c.id} has ${c.hp} hp`);
+    rule(Number.isFinite(c.x) && Number.isFinite(c.y), `creep ${c.id} is nowhere`);
+  }
+  return bad;
+}

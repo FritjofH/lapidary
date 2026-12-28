@@ -1,0 +1,66 @@
+export type CreepKind = 'normal' | 'swarm' | 'fast' | 'armored' | 'warded' | 'flying' | 'boss';
+
+export interface Wave {
+  kind: CreepKind;
+  count: number;
+  hp: number;
+  /** Cells per second. */
+  speed: number;
+  armor: number;
+  /** Share of magic damage ignored: poison, burn and lightning. */
+  magic: number;
+  bounty: number;
+  /** Castle HP lost per leak. */
+  leak: number;
+  /** Seconds between spawns. */
+  gap: number;
+}
+
+export const KIND_INFO: Record<CreepKind, { name: string; hint: string }> = {
+  normal: { name: 'Beetles', hint: 'No tricks.' },
+  swarm: { name: 'Mites', hint: 'Many and weak. Area damage and extra targets shine.' },
+  fast: { name: 'Skitterers', hint: 'Quick on their feet. Slow them.' },
+  armored: { name: 'Shellbacks', hint: 'Heavy armour. Use amethyst, poison or burn.' },
+  warded: { name: 'Runebacks', hint: 'Resist poison, burn and lightning.' },
+  flying: { name: 'Moths', hint: 'They ignore the maze and fly from checkpoint to checkpoint.' },
+  boss: { name: 'Colossus', hint: 'One huge creep that shrugs off most slows and stuns.' },
+};
+
+const CYCLE: CreepKind[] = ['normal', 'swarm', 'fast', 'flying', 'armored', 'normal', 'warded', 'flying', 'swarm', 'boss'];
+
+const SHAPE: Record<CreepKind, { count: number; hp: number; speed: number; armor: number; magic: number; leak: number; gap: number }> = {
+  normal: { count: 10, hp: 1, speed: 2.3, armor: 1, magic: 0.1, leak: 2, gap: 0.9 },
+  swarm: { count: 20, hp: 0.5, speed: 2.5, armor: 0.5, magic: 0, leak: 1, gap: 0.45 },
+  fast: { count: 10, hp: 0.8, speed: 3.6, armor: 0.7, magic: 0.1, leak: 2, gap: 0.8 },
+  armored: { count: 10, hp: 0.9, speed: 2, armor: 2.5, magic: 0.1, leak: 2, gap: 1 },
+  warded: { count: 10, hp: 1, speed: 2.3, armor: 1, magic: 0.6, leak: 2, gap: 0.9 },
+  flying: { count: 10, hp: 0.27, speed: 2.1, armor: 0.6, magic: 0.1, leak: 2, gap: 1 },
+  boss: { count: 1, hp: 3.5, speed: 1.7, armor: 1.5, magic: 0.25, leak: 30, gap: 1 },
+};
+
+/**
+ * HP of a normal creep at some waves; the rest is filled in between. Fitted with `tools/capacity.ts`:
+ * between what a weak and a typical game of the planner bot can hold.
+ */
+const HP_ANCHORS: [wave: number, hp: number][] = [
+  [1, 3], [2, 6], [3, 14], [4, 36], [6, 110], [10, 300], [16, 950], [20, 1800], [26, 4400], [30, 7800], [36, 18000], [40, 31000], [46, 66000], [50, 105000],
+];
+
+function baseHp(n: number): number {
+  const i = Math.max(1, HP_ANCHORS.findIndex(([w]) => w >= n));
+  const [w0, h0] = HP_ANCHORS[i - 1], [w1, h1] = HP_ANCHORS[i];
+  return h0 * Math.pow(h1 / h0, (n - w0) / (w1 - w0));
+}
+
+function makeWave(n: number): Wave {
+  const kind = CYCLE[(n - 1) % 10];
+  const s = SHAPE[kind];
+  const purse = 10 + n * 2.5;
+  return {
+    kind, count: s.count, hp: Math.round(baseHp(n) * s.hp), speed: s.speed * (1 + n * 0.004),
+    armor: Math.round(s.armor * n * 0.35), magic: s.magic, leak: s.leak, gap: s.gap,
+    bounty: Math.max(1, Math.round(purse / s.count)),
+  };
+}
+
+export const WAVES: Wave[] = Array.from({ length: 50 }, (_, i) => makeWave(i + 1));

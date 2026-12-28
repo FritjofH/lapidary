@@ -1,0 +1,55 @@
+import { CASTLE_HP, SIZE } from '../data/balance';
+
+/** place → choose → ready → wave → place … until won or lost. */
+export type Phase = 'place' | 'choose' | 'ready' | 'wave' | 'won' | 'lost';
+
+export interface Tower {
+  id: number;
+  x: number;
+  y: number;
+  kind: string;
+  /** Placed this round and not yet chosen. */
+  fresh: boolean;
+  mvp: number;
+  kills: number;
+  waveDamage: number;
+  totalDamage: number;
+  cooldown: number;
+}
+
+/** Plain data only: this is exactly what a save file holds. */
+export interface GameState {
+  version: 1;
+  seed: number;
+  rng: number;
+  phase: Phase;
+  /** The wave being prepared for or fought, from 1. */
+  wave: number;
+  castle: number;
+  gold: number;
+  level: number;
+  nextId: number;
+  /** 0 is free, -1 is stone, a positive number is a tower id. */
+  cells: number[];
+  towers: Tower[];
+  kills: number;
+  leaks: number;
+}
+
+export const STONE = -1;
+
+export const newState = (seed: number): GameState => ({
+  version: 1, seed, rng: seed >>> 0, phase: 'place', wave: 1, castle: CASTLE_HP, gold: 0, level: 1, nextId: 1,
+  cells: new Array<number>(SIZE * SIZE).fill(0), towers: [], kills: 0, leaks: 0,
+});
+
+/** Mulberry32, with its state kept in the save. */
+export function random(s: GameState): number {
+  s.rng = (s.rng + 0x6d2b79f5) >>> 0;
+  let t = s.rng;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export const towerById = (s: GameState, id: number) => s.towers.find((t) => t.id === id);
