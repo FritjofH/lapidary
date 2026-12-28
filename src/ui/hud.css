@@ -34,7 +34,9 @@ body:has(.book:not([hidden])) .dock { left: calc(50% + 196px); max-width: calc(1
 .card button { min-height: 36px; padding: 5px 8px; font-size: 14px; line-height: 1.15; display: flex; align-items: center; justify-content: center; gap: 6px; }
 button.special { border-color: var(--brass); color: var(--brass); }
 
-.info { position: fixed; right: 12px; top: var(--hud-top); width: 290px; padding: 14px; display: grid; gap: 10px; max-height: calc(100dvh - 240px); overflow: auto; }
+.side { position: fixed; right: 12px; top: var(--hud-top); width: 290px; max-height: calc(100dvh - var(--hud-top) - 12px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.side > * { pointer-events: auto; }
+.info { padding: 14px; display: grid; gap: 10px; flex: 0 1 auto; min-height: 120px; overflow: auto; }
 .info .head { display: flex; align-items: center; gap: 10px; }
 .info h3 { font-size: 21px; flex: 1; }
 .info dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
@@ -67,7 +69,8 @@ button.special { border-color: var(--brass); color: var(--brass); }
   .odds { min-height: 40px; padding: 3px 10px; }
   /* The cards already say it all, and the board needs the room. */
   .info.fresh { display: none; }
-  .info { left: 8px; right: 8px; width: auto; max-height: 34dvh; padding: 10px; }
+  .side { left: 8px; right: 8px; width: auto; max-height: 40dvh; }
+  .info { max-height: 34dvh; padding: 10px; }
   .card { width: 142px; }
   body:has(.book:not([hidden])) .dock { left: calc(50% + 196px); max-width: calc(100vw - 416px); }
 .actions kbd { margin-left: auto; }

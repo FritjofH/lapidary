@@ -219,6 +219,7 @@ export class App {
     book: () => this.book.toggle(), help: () => { openHelp(); },
     turnLeft: () => this.view.orbit(-0.12, 1), turnRight: () => this.view.orbit(0.12, 1),
     zoomIn: () => this.view.orbit(0, 0.9), zoomOut: () => this.view.orbit(0, 1 / 0.9), home: () => this.view.resetCamera(),
+    meter: () => changeSettings({ meter: !settings.meter }),
     mute: () => { changeSettings({ muted: !settings.muted }); this.hud.toast(settings.muted ? 'Sound off' : 'Sound on'); },
     back: () => this.escape(),
   };

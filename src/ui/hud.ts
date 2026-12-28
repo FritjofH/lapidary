@@ -11,7 +11,9 @@ import { cellIndex, pathLength } from '../sim/grid';
 import type { Point } from '../data/balance';
 import { describeTower } from './describe';
 import { h, markup } from './dom';
+import { short as fmt } from './format';
 import { towerIcon } from './icons';
+import { Meter } from './meter';
 
 export interface HudActions {
   send(c: Command): void;
@@ -26,7 +28,6 @@ export interface HudActions {
 export interface HudModel { game: Game; selected: number | null; stone: Point | null; speed: number; paused: boolean }
 
 const icon = (kind: string, size = 32) => markup(towerIcon(kind, size));
-const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : String(Math.round(n)));
 
 /** A recipe this gem would bring closer when kept, as a line of text. */
 function wanted(s: GameState, kind: string): string | null {
@@ -62,6 +63,7 @@ export class Hud {
   private readonly pause: HTMLButtonElement;
   private readonly dock = h('div', { class: 'dock' });
   private readonly info = h('aside', { class: 'info panel', 'aria-label': 'Selection' });
+  private readonly meter: Meter;
   private toastTimer = 0;
   private toastBox: HTMLElement | null = null;
   private drawn = '';
@@ -70,6 +72,7 @@ export class Hud {
     this.odds = h('button', { class: 'odds', onclick: () => on.send({ type: 'upgradeOdds' }) });
     this.speed = h('button', { title: 'Game speed (F)', onclick: () => on.setSpeed() });
     this.pause = h('button', { class: 'icon', title: 'Pause (P)', onclick: () => on.togglePause() });
+    this.meter = new Meter((id) => on.select(id));
     this.root.append(
       h('div', { class: 'hud' },
         h('div', { class: 'group' },
@@ -80,7 +83,7 @@ export class Hud {
         h('div', { class: 'group' },
           h('button', { title: 'Recipe book (B)', onclick: () => on.toggleBook() }, 'Recipes ', h('kbd', {}, 'B')), this.speed, this.pause,
           h('button', { class: 'icon', title: 'Menu (Esc)', 'aria-label': 'Menu', onclick: () => on.menu() }, '☰'))),
-      this.info, this.dock);
+      h('div', { class: 'side' }, this.info, this.meter.root), this.dock);
   }
 
   toast(text: string, tone: 'bad' | 'gold' | 'plain' = 'plain') {
@@ -102,6 +105,7 @@ export class Hud {
       this.drawDock(m.game.state, m.selected);
       this.drawInfo(m);
     }
+    this.meter.update(m.game, m.selected);
     this.updateRecord(m.game.state.towers.find((t) => t.id === m.selected));
   }
 

@@ -1,6 +1,6 @@
 export type KeyAction =
   | 'start' | 'keep' | 'merge' | 'combine' | 'odds' | 'remove' | 'next' | 'act' | 'left' | 'right' | 'up' | 'down'
-  | 'turnLeft' | 'turnRight' | 'zoomIn' | 'zoomOut' | 'home' | 'book' | 'help' | 'pause' | 'speed' | 'mute' | 'back';
+  | 'turnLeft' | 'turnRight' | 'zoomIn' | 'zoomOut' | 'home' | 'book' | 'meter' | 'help' | 'pause' | 'speed' | 'mute' | 'back';
 
 /** One place for every key: the game reads `codes`, the settings page shows `label` and `text`. */
 export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: string; text: string }[] = [
@@ -18,6 +18,7 @@ export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: s
   { action: 'next', codes: ['KeyN'], label: 'N', text: 'Select the next tower' },
   { action: 'speed', codes: ['KeyF'], label: 'F', text: 'Change speed' },
   { action: 'pause', codes: ['KeyP'], label: 'P', text: 'Pause' },
+  { action: 'meter', codes: ['KeyT'], label: 'T', text: 'Show or hide the damage meter' },
   { action: 'book', codes: ['KeyB'], label: 'B', text: 'Recipe book' },
   { action: 'help', codes: ['KeyH', 'F1'], label: 'H', text: 'How to play' },
   { action: 'turnLeft', codes: ['KeyQ'], label: 'Q', text: 'Turn the camera' },

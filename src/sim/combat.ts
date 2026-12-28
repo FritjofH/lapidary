@@ -98,6 +98,8 @@ export class Combat {
   readonly shots: Shot[] = [];
   readonly fighters: Fighter[];
   readonly events: CombatEvent[] = [];
+  /** Game time since the wave began. */
+  seconds = 0;
   private spawned = 0;
   private untilSpawn = 0;
   private readonly cursers: Fighter[];
@@ -114,6 +116,7 @@ export class Combat {
   get remaining() { return this.wave.count - this.spawned + this.creeps.length; }
 
   tick() {
+    this.seconds += TICK;
     this.spawn();
     for (const c of this.creeps) this.move(c);
     for (const f of this.burners) this.burn(f);

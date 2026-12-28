@@ -8,12 +8,15 @@ export interface Settings {
   screenShake: boolean;
   autoStart: boolean;
   damageNumbers: boolean;
+  meter: boolean;
 }
 
 const KEY = 'lapidary.settings';
+// A phone has no room for the meter beside the board.
+const roomy = () => !globalThis.matchMedia?.('(max-width: 720px)').matches;
 const DEFAULTS: Settings = {
   sound: 0.6, music: 0.35, muted: false, quality: 'high',
-  showPath: true, screenShake: true, autoStart: false, damageNumbers: true,
+  showPath: true, screenShake: true, autoStart: false, damageNumbers: true, meter: roomy(),
 };
 
 const volume = (value: unknown, fallback: number) =>
@@ -33,6 +36,7 @@ function validate(raw: unknown, fallback: Settings): Settings {
     screenShake: flag(from.screenShake, fallback.screenShake),
     autoStart: flag(from.autoStart, fallback.autoStart),
     damageNumbers: flag(from.damageNumbers, fallback.damageNumbers),
+    meter: flag(from.meter, fallback.meter),
   };
 }
 

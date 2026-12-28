@@ -65,7 +65,7 @@ export function openSettings({ onClose, onAbandon }: { onClose?: () => void; onA
   const sound = [slider('sound', 'Effects'), slider('music', 'Music'), toggle('muted', 'Mute everything')];
   const graphics = [
     qualityChoice(), toggle('screenShake', 'Screen shake'),
-    toggle('showPath', 'Path arrows'), toggle('damageNumbers', 'Damage numbers'),
+    toggle('showPath', 'Path arrows'), toggle('damageNumbers', 'Damage numbers'), toggle('meter', 'Damage meter'),
   ];
   const play = [toggle('autoStart', 'Start the wave as soon as a gem is kept')];
   const sync = () => { for (const control of [...sound, ...graphics, ...play]) control.sync(); };

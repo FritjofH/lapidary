@@ -1,0 +1,15 @@
+.meter { padding: 8px; display: grid; gap: 6px; flex: 0 1 auto; min-height: 0; overflow: auto; }
+.meter header { display: flex; align-items: center; gap: 4px; }
+.meter h3 { flex: 1; font-size: 17px; padding-left: 4px; }
+.meter header button { min-height: 28px; padding: 2px 9px; font-size: 13px; }
+.meter header button.icon { min-width: 28px; padding: 2px; }
+.meter header [aria-pressed='true'] { border-color: var(--brass); color: var(--brass); }
+.meter p { color: var(--dim); font-size: 13px; padding: 0 4px 2px; margin: 0; }
+.meter ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.meter li button { position: relative; width: 100%; min-height: 26px; padding: 1px 7px 1px 4px; display: flex; align-items: center; gap: 7px; border: 0; border-radius: 4px; background: #0003; box-shadow: none; overflow: hidden; font-size: 13px; font-weight: 500; text-align: left; }
+.meter li button:hover, .meter li button.on { background: #f0be5a2e; }
+.meter li button.on { box-shadow: inset 0 0 0 1px var(--brass); }
+.meter li i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #f0be5a1f, #f0be5a4d); transition: width 0.25s linear; }
+.meter li .gem { display: grid; position: relative; }
+.meter li .name { position: relative; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meter li b { position: relative; font-variant-numeric: tabular-nums; }
