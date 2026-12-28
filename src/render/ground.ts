@@ -1,0 +1,134 @@
+import * as THREE from 'three';
+import { SIZE, type Point } from '../data/balance';
+import { art } from './assets';
+import { dirtMask, MASK_SIZE, shadeMask } from './dirt';
+
+const HALF = SIZE / 2, WORLD = 200;
+const linear = (hex: string) => new THREE.Color(hex);
+
+/** Ground height: flat on the board, then hills that never rise high enough to hide it. */
+export function groundHeight(x: number, z: number): number {
+  const out = Math.hypot(Math.max(0, Math.abs(x) - HALF - 0.8), Math.max(0, Math.abs(z) - HALF - 0.8));
+  const swell = Math.sin(x * 0.11 + 1.3) * Math.cos(z * 0.09 - 0.4) + 0.5 * Math.sin(x * 0.23 - z * 0.19);
+  const rise = z > HALF ? 0.02 : 0.11;
+  return Math.min(1, out / 9) * swell * 0.9 + out * rise;
+}
+
+const PARS = /* glsl */ `
+varying vec3 vGround;
+uniform sampler2D uMask, uGrass, uDirt, uGrassN, uDirtN;
+uniform vec3 uSun, uMid, uDeep, uDry, uClay, uEarth, uCursor;
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise2(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
+}
+float gDirt;`;
+
+/** Broad strokes of colour first, then the photo's light and dark on top: that is what reads as painted. */
+const COLOR = /* glsl */ `
+{
+  vec2 p = vGround.xz;
+  float broad = noise2(p * 0.13) * 0.6 + noise2(p * 0.37 + 7.0) * 0.4;
+  float stroke = noise2(p * vec2(1.6, 2.3) + broad * 4.0);
+  float blades = texture2D(uGrass, p * 0.21).r;
+  float soil = texture2D(uDirt, p * 0.17).r;
+  vec3 grass = mix(uDeep, uMid, smoothstep(0.2, 0.55, broad + (stroke - 0.5) * 0.3));
+  grass = mix(grass, uSun, smoothstep(0.5, 0.85, broad + (stroke - 0.5) * 0.35));
+  grass = mix(grass, uDry, smoothstep(0.72, 0.95, noise2(p * 0.21 + 31.0)) * 0.45);
+  grass *= 0.72 + blades * 0.6;
+  vec3 dirt = mix(uEarth, uClay, smoothstep(0.25, 0.75, soil * 0.6 + stroke * 0.4)) * (0.72 + soil * 0.5);
+  vec2 cell = (p + ${HALF.toFixed(1)}) / ${SIZE.toFixed(1)};
+  vec2 inside = step(vec2(0.0), cell) * step(cell, vec2(1.0));
+  vec4 mask = texture2D(uMask, cell) * inside.x * inside.y;
+  float edge = mask.r + (blades - 0.5) * 0.45 + (stroke - 0.5) * 0.3;
+  gDirt = smoothstep(0.42, 0.62, edge) * step(0.02, mask.r);
+  grass *= 1.0 - 0.3 * smoothstep(0.1, 0.42, edge) * step(0.02, mask.r);
+  diffuseColor.rgb = mix(grass, dirt, gDirt) * (1.0 - 0.5 * mask.g);
+  // The grid is only there while building, around the cursor.
+  vec2 line = abs(fract(p + 0.5) - 0.5);
+  float grid = 1.0 - smoothstep(0.015, 0.045, 0.5 - max(line.x, line.y));
+  float near = uCursor.z * (1.0 - smoothstep(2.0, 7.0, distance(p, uCursor.xy))) * inside.x * inside.y;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.75), grid * near * 0.4);
+}`;
+
+const NORMAL = /* glsl */ `
+{
+  vec3 bump = mix(texture2D(uGrassN, vGround.xz * 0.21).xyz, texture2D(uDirtN, vGround.xz * 0.17).xyz, gDirt) * 2.0 - 1.0;
+  normal = normalize(normal + (viewMatrix * vec4(bump.x, 0.0, -bump.y, 0.0)).xyz * 0.55);
+}`;
+
+export class Ground {
+  readonly mesh: THREE.Mesh;
+  private readonly pixels = new Uint8Array(MASK_SIZE * MASK_SIZE * 4);
+  private readonly mask = new THREE.DataTexture(this.pixels, MASK_SIZE, MASK_SIZE);
+  private readonly cursor = new THREE.Vector3();
+  private dirt: Float32Array = new Float32Array(MASK_SIZE * MASK_SIZE);
+  private goal = this.dirt;
+  private moving = 0;
+  private route: readonly Point[] | null = null;
+
+  constructor() {
+    this.mask.magFilter = this.mask.minFilter = THREE.LinearFilter;
+    this.mesh = new THREE.Mesh(this.geometry(), this.material());
+    this.mesh.receiveShadow = true;
+  }
+
+  private geometry() {
+    const g = new THREE.PlaneGeometry(WORLD, WORLD, 160, 160).rotateX(-Math.PI / 2), p = g.getAttribute('position');
+    for (let i = 0; i < p.count; i++) p.setY(i, groundHeight(p.getX(i), p.getZ(i)));
+    g.computeVertexNormals();
+    return g;
+  }
+
+  private material() {
+    const grey = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1), map = (name: Parameters<typeof art.map>[0]) => ({ value: art.map(name) ?? grey });
+    grey.needsUpdate = true;
+    const uniforms = {
+      uMask: { value: this.mask }, uGrass: map('grass'), uDirt: map('dirt'), uGrassN: map('grass-normal'), uDirtN: map('dirt-normal'), uCursor: { value: this.cursor },
+      uSun: { value: linear('#93ab4a') }, uMid: { value: linear('#5f8a3c') }, uDeep: { value: linear('#3d6b38') }, uDry: { value: linear('#b3a35c') },
+      uClay: { value: linear('#c09a6c') }, uEarth: { value: linear('#86653f') },
+    };
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGround;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${PARS}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOR}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${NORMAL}`);
+    };
+    return material;
+  }
+
+  setRoute(route: readonly Point[]) {
+    if (route === this.route) return;
+    const first = this.route === null;
+    this.route = route;
+    this.goal = dirtMask(route);
+    if (first) this.dirt = this.goal.slice();
+    this.moving = 1.2;
+  }
+
+  setCells(cells: readonly number[]) {
+    const shade = shadeMask(cells);
+    for (let i = 0; i < shade.length; i++) this.pixels[i * 4 + 1] = shade[i] * 255;
+    this.mask.needsUpdate = true;
+  }
+
+  /** The grid follows this spot; null fades it out. */
+  setCursor(at: THREE.Vector3 | null, dt: number) {
+    if (at) this.cursor.set(at.x, at.z, this.cursor.z);
+    this.cursor.z = THREE.MathUtils.damp(this.cursor.z, at ? 1 : 0, 8, dt);
+  }
+
+  /** Lets old tracks grow over while new ones wear in. */
+  update(dt: number) {
+    if (this.moving <= 0) return;
+    this.moving -= dt;
+    const step = this.moving <= 0 ? 1 : 1 - Math.exp(-dt * 5);
+    for (let i = 0; i < this.dirt.length; i++) {
+      this.dirt[i] += (this.goal[i] - this.dirt[i]) * step;
+      this.pixels[i * 4] = this.dirt[i] * 255;
+    }
+    this.mask.needsUpdate = true;
+  }
+}

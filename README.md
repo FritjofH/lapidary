@@ -21,3 +21,7 @@ A gem tower defence for the browser, after Gem TD. Place five random gems, keep 
 - `src/render` draws a game and never changes it. `src/ui` is the interface, `src/app.ts` ties it together.
 
 Tower stats and recipes are based on the unofficial Dota 2 data at clementbera.github.io. Odds, costs, waves and the map are our own.
+
+## Art
+
+Models and textures are CC0; see [CREDITS.md](CREDITS.md). If a file in `public/art` cannot be loaded, the game draws simple shapes instead.

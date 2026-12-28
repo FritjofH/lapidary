@@ -16,12 +16,15 @@ import { buildBoard, MID, toWorld } from './board';
 import { CreepView } from './creeps';
 import { Effects } from './effects';
 import { buildTower, type TowerModel } from './gemMeshes';
+import { Turf } from './foliage';
+import { Ground } from './ground';
 import { GEM_COLORS } from './palette';
 import { Pool } from './pool';
 import { buildScenery } from './scenery';
 import { StoneView } from './stones';
 
-const PATH = new THREE.Color('#d9b56a'), PATH_NEW = new THREE.Color('#7df0c8');
+const PATH = new THREE.Color('#fff0c4'), PATH_NEW = new THREE.Color('#7df0c8');
+const HAZE = '#b5cfc0';
 const HOME = { target: [0, 0, 0.8], position: [0, 39, 25] } as const;
 
 function ringMesh(color: string, opacity: number) {
@@ -53,11 +56,16 @@ export class View {
   private readonly auraRing = ringMesh('#7df0c8', 0.6);
   private readonly hoard: THREE.Object3D;
   private track: Track | null = null;
-  private readonly sun = new THREE.DirectionalLight('#ffe2b0', 2.6);
+  private readonly sun = new THREE.DirectionalLight('#ffe9c2', 2.9);
   private readonly scenery = buildScenery();
+  private readonly ground = new Ground();
+  private readonly turf = new Turf();
+  private drawnCells: string | null = null;
+  private drawnRoute: Point[] | null = null;
   private quality: Settings['quality'] | null = null;
   private showPath = true;
   private canShake = true;
+  private sharper = 1;
   private time = 0;
   private shake = 0;
 
@@ -68,15 +76,15 @@ export class View {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1;
-    this.scene.background = new THREE.Color('#0d1512');
-    this.scene.fog = new THREE.Fog('#0d1512', 55, 110);
+    this.scene.background = new THREE.Color(HAZE);
+    this.scene.fog = new THREE.Fog(HAZE, 55, 125);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
-    this.scene.environmentIntensity = 0.45;
+    this.scene.environmentIntensity = 0.4;
     this.addLights();
 
     const board = buildBoard();
-    this.scene.add(board, this.scenery.root, this.rangeRing, this.auraRing);
+    this.scene.add(board, this.ground.mesh, this.turf.root, this.scenery.root, this.rangeRing, this.auraRing);
     this.hoard = board.getObjectByName('hoard')!;
     this.stones = new StoneView(this.scene);
     const arrow = new THREE.Shape([new THREE.Vector2(0.2, 0), new THREE.Vector2(-0.1, 0.13), new THREE.Vector2(-0.03, 0), new THREE.Vector2(-0.1, -0.13)]);
@@ -104,12 +112,12 @@ export class View {
 
   private addLights() {
     const sun = this.sun;
-    sun.position.set(-16, 26, 10);
+    sun.position.set(-22, 27, 6);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 70 });
+    Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 28, bottom: -28, near: 1, far: 90 });
     sun.shadow.normalBias = 0.04;
-    this.scene.add(sun, new THREE.HemisphereLight('#a9cfe0', '#2c3a2a', 0.9));
+    this.scene.add(sun, new THREE.HemisphereLight('#bcdcff', '#6f7f3c', 1.3));
   }
 
   apply(s: Settings) {
@@ -117,6 +125,7 @@ export class View {
     this.canShake = s.screenShake;
     this.bloom.enabled = s.quality !== 'low';
     this.sun.castShadow = s.quality !== 'low';
+    this.turf.root.visible = s.quality !== 'low';
     if (s.quality !== this.quality) this.setRatio(Math.min(devicePixelRatio, { low: 1, medium: 1.5, high: 2 }[s.quality]));
     this.quality = s.quality;
   }
@@ -124,8 +133,11 @@ export class View {
   /** Trades sharpness for speed on graphics cards that cannot keep up. Lasts until the quality setting changes. */
   lowerResolution() {
     const ratio = this.renderer.getPixelRatio();
+    this.sharper = ratio;
     if (ratio > 0.8) this.setRatio(Math.max(0.8, ratio * 0.85));
   }
+
+  undoLowerResolution() { this.setRatio(this.sharper); }
 
   private setRatio(ratio: number) {
     this.renderer.setPixelRatio(ratio);
@@ -174,8 +186,8 @@ export class View {
 
   /** Moves the camera when a cell is off screen or under the panels. */
   reveal({ x, y }: Point) {
-    const at = this.toScreen(x, y), margin = 90;
-    if (at.x > margin && at.x < innerWidth - margin && at.y > margin && at.y < innerHeight - margin) return;
+    const at = this.toScreen(x, y), clear = (v: number, size: number) => Math.min(v, size - v) > 90;
+    if (clear(at.x, innerWidth) && clear(at.y, innerHeight)) return;
     const move = toWorld(x, y).sub(this.controls.target).setY(0).multiplyScalar(0.35);
     this.controls.target.add(move);
     this.camera.position.add(move);
@@ -200,13 +212,14 @@ export class View {
   clear() {
     for (const [id, model] of this.towers) this.removeTower(id, model.root);
     this.stones.clear();
+    this.drawnCells = null;
   }
 
   render(game: Game, { dt, alpha, selected, hover }: Frame) {
     this.time += dt;
     const combat = game.state.phase === 'wave' ? game.combat : null;
     this.syncTowers(game.state.towers, dt);
-    this.stones.sync(game.state.cells);
+    this.syncBoard(game, hover, dt);
     this.syncRings(game.state.towers.find((t) => t.id === selected));
     this.drawPath(game.route, hover);
     this.creeps.update(combat?.creeps ?? [], alpha, this.time, this.camera);
@@ -215,11 +228,25 @@ export class View {
       if (e.type === 'leak' && this.canShake) this.shake = Math.min(0.5, this.shake + 0.12 + e.damage * 0.01);
     }
     this.effects.update(dt, combat?.shots ?? [], alpha, this.heights);
-    this.scenery.update(this.time, dt);
+    this.scenery.update(this.time);
     this.hoard.rotation.y = this.time;
     this.controls.target.clamp(new THREE.Vector3(-MID, 0, -MID), new THREE.Vector3(MID, 0, MID));
     this.controls.update();
     this.drawShaken(dt);
+  }
+
+  private syncBoard({ state: { cells, phase }, route }: Game, hover: Hover | null, dt: number) {
+    const key = cells.join();
+    if (key !== this.drawnCells || route !== this.drawnRoute) {
+      this.drawnCells = key;
+      this.drawnRoute = route;
+      this.stones.sync(cells);
+      this.ground.setCells(cells);
+      this.ground.setRoute(route);
+      this.turf.sync(cells, route);
+    }
+    this.ground.setCursor(hover && phase === 'place' ? toWorld(hover.x, hover.y) : null, dt);
+    this.ground.update(dt);
   }
 
   private drawShaken(dt: number) {

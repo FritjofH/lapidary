@@ -47,7 +47,7 @@ export class App {
   /** The cell steered with the arrow keys; moving the mouse takes over again. */
   private cursor: Point | null = null;
   private lastMouse: Position | null = null;
-  private readonly smooth = new FrameWatch(() => this.view.lowerResolution());
+  private readonly smooth = new FrameWatch(() => this.view.lowerResolution(), () => this.view.undoLowerResolution());
   private speed = 1;
   private paused = false;
   private debt = 0;

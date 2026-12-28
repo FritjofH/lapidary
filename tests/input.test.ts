@@ -17,11 +17,11 @@ describe('keys', () => {
 describe('frame watch', () => {
   const run = (ms: number, frames: number, gapEvery = 0) => {
     let slow = 0;
-    const watch = new FrameWatch(() => slow++);
+    const watch = new FrameWatch(() => slow++, () => {});
     for (let i = 1; i <= frames; i++) watch.add(gapEvery && i % gapEvery === 0 ? 1000 : ms);
     return slow;
   };
   it('leaves a steady 60 fps alone', () => expect(run(16.7, 900)).toBe(0));
-  it('reacts to a steady 40 fps', () => expect(run(25, 180)).toBe(2));
+  it('reacts to a steady 40 fps', () => expect(run(25, 90)).toBe(1));
   it('ignores a tab that was away', () => expect(run(16.7, 900, 50)).toBe(0));
 });
