@@ -9,6 +9,8 @@ import { MAX_MVP, SIZE, type Point } from '../data/balance';
 import { TOWERS, type Effect } from '../data/towers';
 import type { Game } from '../sim/game';
 import { inside, Track } from '../sim/grid';
+import type { Hover } from '../preview';
+import type { Settings } from '../settings';
 import { STONE, type Tower } from '../sim/state';
 import { buildBoard, MID, placeStone, stoneGeometry, toWorld } from './board';
 import { CreepView } from './creeps';
@@ -16,11 +18,10 @@ import { Effects } from './effects';
 import { buildTower, type TowerModel } from './gemMeshes';
 import { GEM_COLORS } from './palette';
 import { Pool } from './pool';
-
-export interface Hover { x: number; y: number; ok: boolean; route: Point[] | null }
+import { buildScenery } from './scenery';
 
 const PATH = new THREE.Color('#d9b56a'), PATH_NEW = new THREE.Color('#7df0c8');
-const HOME = { target: [0, 0, 1], position: [0, 31, 25] } as const;
+const HOME = { target: [0, 0, 0.8], position: [0, 39, 25] } as const;
 
 function ringMesh(color: string, opacity: number) {
   const mesh = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
@@ -28,6 +29,8 @@ function ringMesh(color: string, opacity: number) {
   return mesh;
 }
 const reach = (e: Effect) => ('radius' in e && e.k !== 'cleave' ? e.radius : 0);
+
+export interface Frame { dt: number; alpha: number; selected: number | null; hover: Hover | null }
 
 /** Draws a game. It reads the game and never changes it. */
 export class View {
@@ -49,8 +52,11 @@ export class View {
   private readonly auraRing = ringMesh('#7df0c8', 0.6);
   private readonly hoard: THREE.Object3D;
   private track: Track | null = null;
-  private trackSource: Point[] | null = null;
   private stoneKey = '';
+  private readonly sun = new THREE.DirectionalLight('#ffe2b0', 2.6);
+  private readonly scenery = buildScenery();
+  private showPath = true;
+  private canShake = true;
   private time = 0;
   private shake = 0;
 
@@ -58,7 +64,7 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
     this.scene.background = new THREE.Color('#0d1512');
@@ -69,9 +75,9 @@ export class View {
     this.addLights();
 
     const board = buildBoard();
-    this.scene.add(board, this.rangeRing, this.auraRing);
+    this.scene.add(board, this.scenery.root, this.rangeRing, this.auraRing);
     this.hoard = board.getObjectByName('hoard')!;
-    this.stones = new Pool(stoneGeometry(), new THREE.MeshStandardMaterial({ color: '#cfc6b0', roughness: 0.95, flatShading: true }), SIZE * SIZE, this.scene, true);
+    this.stones = new Pool(stoneGeometry(), new THREE.MeshStandardMaterial({ color: '#9c9482', roughness: 0.95, flatShading: true }), SIZE * SIZE, this.scene, true);
     this.stones.mesh.receiveShadow = true;
     const arrow = new THREE.Shape([new THREE.Vector2(0.2, 0), new THREE.Vector2(-0.1, 0.13), new THREE.Vector2(-0.03, 0), new THREE.Vector2(-0.1, -0.13)]);
     this.arrows = new Pool(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }), 900, this.scene);
@@ -89,7 +95,7 @@ export class View {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.38, 0.5, 0.86);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.45, 1.05);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.resize();
@@ -97,13 +103,31 @@ export class View {
   }
 
   private addLights() {
-    const sun = new THREE.DirectionalLight('#ffe2b0', 3);
+    const sun = this.sun;
     sun.position.set(-16, 26, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 70 });
     sun.shadow.normalBias = 0.04;
     this.scene.add(sun, new THREE.HemisphereLight('#a9cfe0', '#2c3a2a', 0.9));
+  }
+
+  apply(s: Settings) {
+    this.showPath = s.showPath;
+    this.canShake = s.screenShake;
+    this.bloom.enabled = s.quality !== 'low';
+    this.sun.castShadow = s.quality !== 'low';
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, { low: 1, medium: 1.5, high: 2 }[s.quality]));
+    this.resize();
+  }
+
+  /** The slow camera move behind the title. */
+  drift(dt: number) {
+    const at = this.camera.position.sub(this.controls.target).setLength(27);
+    at.y = 14;
+    at.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.04);
+    this.controls.target.set(0, 0, -9);
+    this.camera.position.copy(at).add(this.controls.target);
   }
 
   resize() {
@@ -150,7 +174,7 @@ export class View {
     this.stoneKey = '';
   }
 
-  render(game: Game, dt: number, alpha: number, selected: number | null, hover: Hover | null) {
+  render(game: Game, { dt, alpha, selected, hover }: Frame) {
     this.time += dt;
     const combat = game.state.phase === 'wave' ? game.combat : null;
     this.syncTowers(game.state.towers, dt);
@@ -160,9 +184,10 @@ export class View {
     this.creeps.update(combat?.creeps ?? [], alpha, this.time, this.camera);
     for (const e of game.combat?.events ?? []) {
       this.effects.handle(e);
-      if (e.type === 'leak') this.shake = Math.min(0.5, this.shake + 0.12 + e.damage * 0.01);
+      if (e.type === 'leak' && this.canShake) this.shake = Math.min(0.5, this.shake + 0.12 + e.damage * 0.01);
     }
     this.effects.update(dt, combat?.shots ?? [], alpha, this.heights);
+    this.scenery.update(this.time, dt);
     this.hoard.rotation.y = this.time;
     this.controls.target.clamp(new THREE.Vector3(-MID, 0, -MID), new THREE.Vector3(MID, 0, MID));
     this.controls.update();
@@ -236,15 +261,26 @@ export class View {
   }
 
   private drawPath(route: Point[], hover: Hover | null) {
-    this.ghost.visible = hover !== null;
-    if (hover) {
-      this.ghost.position.copy(toWorld(hover.x, hover.y, 0.05));
-      (this.ghost.material as THREE.MeshBasicMaterial).color.set(hover.ok ? '#6dffc4' : '#ff4a3a');
-    }
-    const shown = hover?.route ?? route;
-    if (shown !== this.trackSource) { this.trackSource = shown; this.track = new Track(shown); }
-    const track = this.track!, color = hover?.route ? PATH_NEW : PATH;
+    this.drawGhost(hover);
+    const preview = hover?.route ?? null;
     this.arrows.begin();
+    if (this.showPath || preview) this.drawArrows(this.trackOf(preview ?? route), preview ? PATH_NEW : PATH);
+    this.arrows.end();
+  }
+
+  private drawGhost(hover: Hover | null) {
+    this.ghost.visible = hover !== null;
+    if (!hover) return;
+    this.ghost.position.copy(toWorld(hover.x, hover.y, 0.05));
+    (this.ghost.material as THREE.MeshBasicMaterial).color.set(hover.ok ? '#6dffc4' : '#ff4a3a');
+  }
+
+  private trackOf(route: Point[]): Track {
+    if (!this.track || this.track.points !== route) this.track = new Track(route);
+    return this.track;
+  }
+
+  private drawArrows(track: Track, color: THREE.Color) {
     for (let d = (this.time * 1.2) % 1; d < track.length; d += 1) {
       const p = track.at(d);
       this.dummy.position.copy(toWorld(p.x, p.y, 0.045));
@@ -253,6 +289,5 @@ export class View {
       this.dummy.updateMatrix();
       this.arrows.add(this.dummy.matrix, color);
     }
-    this.arrows.end();
   }
 }

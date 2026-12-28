@@ -20,8 +20,14 @@ export function markup(html: string): Element {
   return t.content.firstElementChild!;
 }
 
-let openPages = 0;
-export const pageIsOpen = () => openPages > 0;
+const openPages: HTMLElement[] = [];
+export const pageIsOpen = () => openPages.length > 0;
+
+/** Only the top page can be focused or clicked. */
+function updateInert() {
+  const top = openPages[openPages.length - 1];
+  for (const el of document.getElementById('ui')!.children) (el as HTMLElement).inert = top !== undefined && el !== top;
+}
 
 /** Opens a page over the game. Escape, the close button and a click outside close it. Returns its close function. */
 export function openPage(title: string, content: Node, options: { width?: string; onClose?: () => void } = {}): () => void {
@@ -29,13 +35,14 @@ export function openPage(title: string, content: Node, options: { width?: string
   const close = () => {
     if (!page.isConnected) return;
     page.remove();
-    openPages--;
+    openPages.splice(openPages.indexOf(page), 1);
+    updateInert();
     removeEventListener('keydown', onKey, true);
     before?.focus?.();
     options.onClose?.();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || page !== [...document.querySelectorAll('.page')].pop()) return;
+    if (e.key !== 'Escape' || page !== openPages[openPages.length - 1]) return;
     e.stopPropagation();
     close();
   };
@@ -44,7 +51,8 @@ export function openPage(title: string, content: Node, options: { width?: string
     h('div', { class: 'panel' }, h('header', {}, h('h2', {}, title), closeButton), h('div', { class: 'content' }, content)));
   page.addEventListener('pointerdown', (e) => { if (e.target === page) close(); });
   document.getElementById('ui')!.append(page);
-  openPages++;
+  openPages.push(page);
+  updateInert();
   addEventListener('keydown', onKey, true);
   closeButton.focus();
   return close;

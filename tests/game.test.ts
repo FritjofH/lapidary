@@ -152,6 +152,24 @@ describe('waves', () => {
   });
 });
 
+describe('MVP stacks', () => {
+  it('raise poison as well as plain damage', () => {
+    const poisonDealt = (mvp: number) => {
+      const g = new Game(3);
+      placeFive(g, 17);
+      rig(g, ['G6', 'R1', 'R1', 'R1', 'R1']);
+      g.dispatch({ type: 'keep', id: g.state.towers[0].id });
+      g.state.towers[0].mvp = mvp;
+      g.state.wave = 30;
+      g.dispatch({ type: 'startWave' });
+      g.combat!.fighters[0].damage = 0;
+      while (g.state.phase === 'wave') g.tick();
+      return g.state.towers[0].totalDamage;
+    };
+    expect(poisonDealt(10) / poisonDealt(0)).toBeCloseTo(2, 5);
+  });
+});
+
 describe('determinism', () => {
   const play = (g: Game, rounds: number) => {
     for (let r = 0; r < rounds; r++) {

@@ -43,6 +43,8 @@ export interface Fighter {
   tower: Tower;
   def: TowerDef;
   damage: number;
+  /** Multiplier on all damage, from auras and MVP stacks. */
+  boost: number;
   interval: number;
   range: number;
   crits: { chance: number; mult: number }[];
@@ -58,6 +60,8 @@ export type CombatEvent =
   | { type: 'mend' }
   | { type: 'leak'; damage: number };
 
+/** Share of slow and stun a creep feels. */
+const control = (c: Creep) => (c.kind === 'boss' ? BOSS_CONTROL : 1);
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Strongest aura of each kind wins; auras of one kind do not add up. */
@@ -75,9 +79,10 @@ export function buildFighters(towers: readonly Tower[]): Fighter[] {
     const crits = all(def, 'crit').map(({ chance, mult }) => ({ chance, mult }));
     const critAura = best(tower, 'crit');
     if (critAura > 0) crits.push({ chance: critAura, mult: 2 });
+    const boost = 1 + best(tower, 'damage') + tower.mvp * MVP_DAMAGE + (nearMaster ? MVP_AURA.amount : 0);
     return {
-      tower, def, crits,
-      damage: def.damage * (1 + best(tower, 'damage') + tower.mvp * MVP_DAMAGE + (nearMaster ? MVP_AURA.amount : 0)),
+      tower, def, crits, boost,
+      damage: def.damage * boost,
       interval: def.rate / (1 + best(tower, 'speed')),
       range: def.range + best(tower, 'range'),
     };
@@ -134,8 +139,7 @@ export class Combat {
   private move(c: Creep) {
     this.applyCurses(c);
     if (c.stun > 0) { c.stun -= TICK; return; }
-    const control = c.kind === 'boss' ? BOSS_CONTROL : 1;
-    const slow = Math.min(MAX_SLOW, Math.max(c.slow.value, c.curse.slow)) * control;
+    const slow = Math.min(MAX_SLOW, Math.max(c.slow.value, c.curse.slow)) * control(c);
     c.dist += c.speed * (1 - slow) * TICK;
     const track = c.air ? AIR_TRACK : this.ground;
     Object.assign(c, track.at(c.dist));
@@ -155,8 +159,7 @@ export class Combat {
 
   private burn(f: Fighter) {
     const { dps, radius } = find(f.def, 'burn')!;
-    const scale = f.def.damage > 0 ? f.damage / f.def.damage : 1 + f.tower.mvp * MVP_DAMAGE;
-    for (const c of this.creeps) if (distance(f.tower, c) <= radius) this.hurtMagic(f, c, dps * scale * TICK);
+    for (const c of this.creeps) if (distance(f.tower, c) <= radius) this.hurtMagic(f, c, dps * TICK);
   }
 
   private attack(f: Fighter) {
@@ -200,14 +203,18 @@ export class Combat {
   }
 
   private debuff(f: Fighter, c: Creep) {
-    const slow = find(f.def, 'slow');
-    if (slow) for (const t of [c, ...(slow.splash ? this.near(c, slow.splash) : [])]) strengthen(t.slow, slow.pct, DEBUFF_TIME);
-    const shred = find(f.def, 'armor');
-    if (shred) strengthen(c.shred, shred.amount, DEBUFF_TIME);
-    const poison = find(f.def, 'poison');
-    if (poison && strengthen(c.poison, poison.dps, POISON_TIME)) c.poison.by = f;
-    const stun = find(f.def, 'stun');
-    if (stun && random(this.state) < stun.chance) c.stun = Math.max(c.stun, stun.time * (c.kind === 'boss' ? BOSS_CONTROL : 1));
+    for (const e of f.def.effects) this.applyDebuff(e, f, c);
+  }
+
+  private applyDebuff(e: Effect, f: Fighter, c: Creep) {
+    switch (e.k) {
+      case 'slow':
+        for (const t of e.splash ? [c, ...this.near(c, e.splash)] : [c]) strengthen(t.slow, e.pct, DEBUFF_TIME);
+        break;
+      case 'armor': strengthen(c.shred, e.amount, DEBUFF_TIME); break;
+      case 'poison': if (strengthen(c.poison, e.dps, POISON_TIME)) c.poison.by = f; break;
+      case 'stun': if (random(this.state) < e.chance) c.stun = Math.max(c.stun, e.time * control(c)); break;
+    }
   }
 
   private near(c: Creep, radius: number) {
@@ -241,7 +248,7 @@ export class Combat {
   }
 
   private hurtMagic(f: Fighter, c: Creep, damage: number) {
-    this.hurt(f, c, damage * (1 - Math.max(-0.5, c.magic - c.curse.magic)));
+    this.hurt(f, c, damage * f.boost * (1 - Math.max(-0.5, c.magic - c.curse.magic)));
   }
 
   private hurt(f: Fighter, c: Creep, amount: number) {

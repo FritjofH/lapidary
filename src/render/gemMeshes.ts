@@ -36,7 +36,7 @@ function gemMaterial(type: GemType) {
   if (m) return m;
   const color = new THREE.Color(GEM_COLORS[type]);
   m = new THREE.MeshPhysicalMaterial({
-    color, emissive: color, emissiveIntensity: type === 'D' ? 0.12 : 0.38, roughness: 0.08, metalness: 0.05,
+    color, emissive: color, emissiveIntensity: type === 'D' ? 0.18 : 0.6, roughness: 0.08, metalness: 0.05,
     clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.7, iridescence: type === 'E' ? 1 : 0, iridescenceIOR: 1.9,
   });
   materials.set(type, m);
@@ -62,7 +62,7 @@ export function buildTower(def: TowerDef): TowerModel {
   root.add(shadowed(new THREE.Mesh(plinthGeometry, plinthMaterial)));
   const [main, ...others] = def.colors;
   const strength = Math.log10(10 + def.damage / def.rate);
-  const size = def.gem ? 0.42 + def.gem.quality * 0.085 : Math.min(1.35, 0.8 + (strength - 1) * 0.2);
+  const size = def.gem ? 0.62 + def.gem.quality * 0.1 : Math.min(1.55, 1 + (strength - 1) * 0.2);
   const stone = shadowed(new THREE.Mesh(gemGeometry(main), gemMaterial(main)));
   stone.scale.setScalar(size);
   gem.add(stone);

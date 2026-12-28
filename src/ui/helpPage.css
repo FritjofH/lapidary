@@ -1,0 +1,39 @@
+.help { display: grid; gap: 30px; }
+.help section { display: grid; gap: 10px; min-width: 0; }
+.help h3 { font-size: 22px; }
+.help p, .help ol, .help section > ul { max-width: 68ch; }
+.help ol, .help ul { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+.help li::marker { color: var(--brass); font-weight: 800; }
+.help b { font-weight: 800; }
+.help figure { margin: 0; }
+
+.help .sums { display: flex; flex-wrap: wrap; gap: 12px 40px; margin-top: 4px; }
+.help .sum > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 40px; color: var(--dim); font-weight: 700; }
+.help figcaption { margin-top: 6px; font-size: 13px; color: var(--dim); }
+
+.help .maze { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px 28px; align-items: center; }
+.help .maze > div { display: grid; gap: 10px; }
+.help .maze svg { display: block; width: 100%; max-width: 300px; }
+.help .maze figcaption { display: flex; gap: 20px; }
+.help .maze figcaption span::before { content: ''; display: inline-block; width: 22px; margin-right: 8px; vertical-align: middle; border-top: 3px solid var(--brass); }
+.help .maze figcaption .out::before { border-top: 3px dashed #6fdcee; }
+
+.help table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.help th, .help td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+.help thead th { color: var(--dim); font-size: 13px; vertical-align: bottom; }
+.help tbody th { font-weight: 800; }
+.help .none { color: var(--dim); }
+
+.help .gems { list-style: none; padding: 0; max-width: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; margin-top: 4px; }
+.help .gems li { display: flex; gap: 12px; }
+.help .gems svg { flex: none; }
+.help .gems div { display: grid; gap: 3px; align-content: start; }
+.help h4 { margin: 0; font-size: 15px; }
+.help .gems p + p { font-size: 13px; color: var(--dim); }
+.help .gems p b { color: var(--text); }
+
+@media (max-width: 640px) {
+  .help .maze, .help .gems { grid-template-columns: minmax(0, 1fr); }
+  .help th, .help td { padding: 6px 4px; font-size: 13px; }
+  .help thead span { writing-mode: vertical-rl; transform: rotate(180deg); }
+}

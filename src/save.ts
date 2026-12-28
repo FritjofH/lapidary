@@ -1,0 +1,110 @@
+import { CASTLE_HP, MAX_MVP, ODDS, SIZE } from './data/balance';
+import { TOWERS } from './data/towers';
+import { WAVES } from './data/waves';
+import { brokenRules } from './sim/check';
+import { Game } from './sim/game';
+import { isReserved } from './sim/grid';
+import { isBuilding } from './sim/round';
+import { STONE, type GameState } from './sim/state';
+
+const SAVE_KEY = 'lapidary.save';
+const RESULTS_KEY = 'lapidary.results';
+const MAX_RESULTS = 10;
+
+export interface Result { wave: number; won: boolean; castle: number; kills: number; date: string; seed: number }
+
+type Fields = Record<string, unknown>;
+type Check = (v: unknown) => boolean;
+
+const finite: Check = (v) => Number.isFinite(v);
+const positive: Check = (v) => finite(v) && (v as number) >= 0;
+const whole = (min: number, max = Number.MAX_SAFE_INTEGER): Check => (v) => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
+const bool: Check = (v) => typeof v === 'boolean';
+const matches = (v: unknown, shape: Record<string, Check>) =>
+  typeof v === 'object' && v !== null && Object.entries(shape).every(([key, ok]) => ok((v as Fields)[key]));
+
+const TOWER_SHAPE: Record<string, Check> = {
+  id: whole(1), x: whole(0, SIZE - 1), y: whole(0, SIZE - 1),
+  // hasOwn, because TOWERS['constructor'] also exists.
+  kind: (v) => typeof v === 'string' && Object.hasOwn(TOWERS, v),
+  fresh: bool, mvp: whole(0, MAX_MVP), kills: whole(0), waveDamage: positive, totalDamage: positive, cooldown: positive,
+};
+
+const freeOrBuildable = (cell: unknown, i: number) => {
+  const x = i % SIZE, y = Math.floor(i / SIZE);
+  return whole(STONE)(cell) && (cell === 0 || !isReserved(x, y));
+};
+
+const STATE_SHAPE: Record<string, Check> = {
+  version: (v) => v === 1, seed: finite, rng: whole(0, 0xffffffff),
+  phase: (v) => v === 'place' || v === 'choose' || v === 'ready',
+  wave: whole(1, WAVES.length), castle: whole(1, CASTLE_HP), gold: positive, level: whole(1, ODDS.length), nextId: whole(1),
+  cells: (v) => Array.isArray(v) && v.length === SIZE * SIZE && v.every(freeOrBuildable),
+  towers: (v) => Array.isArray(v) && v.every((t) => matches(t, TOWER_SHAPE)),
+  kills: whole(0), leaks: whole(0),
+};
+
+const RESULT_SHAPE: Record<string, Check> = {
+  wave: whole(1, WAVES.length), won: bool, castle: whole(0), kills: whole(0), seed: finite,
+  date: (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)),
+};
+
+function isPlayable(v: unknown): v is GameState {
+  if (!matches(v, STATE_SHAPE)) return false;
+  const s = v as GameState;
+  return s.towers.every((t) => t.id < s.nextId) && brokenRules(Game.load(s)).length === 0;
+}
+
+function write(key: string, value: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Blocked or full: the game goes on unsaved. */ }
+}
+
+export function saveGame(state: GameState): void {
+  if (isBuilding(state)) write(SAVE_KEY, state);
+}
+
+export function clearGame(): void {
+  try { localStorage.removeItem(SAVE_KEY); } catch { /* Blocked storage holds nothing to clear. */ }
+}
+
+export function loadGame(): GameState | null {
+  try {
+    const text = localStorage.getItem(SAVE_KEY);
+    if (text === null) return null;
+    const state: unknown = JSON.parse(text);
+    if (isPlayable(state)) return state;
+  } catch { /* Not JSON, or storage is blocked. */ }
+  clearGame();
+  return null;
+}
+
+const compare = (a: Result, b: Result) =>
+  Number(b.won) - Number(a.won) || (a.won ? b.castle - a.castle : 0) || b.wave - a.wave || b.kills - a.kills;
+
+/** Null when storage is blocked, so that nobody is told of a personal best we cannot know. */
+function readResults(): Result[] | null {
+  let text: string | null;
+  try { text = localStorage.getItem(RESULTS_KEY); } catch { return null; }
+  try {
+    const list: unknown = JSON.parse(text ?? '[]');
+    return Array.isArray(list) ? list.filter((r): r is Result => matches(r, RESULT_SHAPE)).sort(compare).slice(0, MAX_RESULTS) : [];
+  } catch { return []; }
+}
+
+export const results = (): Result[] => readResults() ?? [];
+
+const sameGame = (a: Result, b: Result) =>
+  a.seed === b.seed && a.wave === b.wave && a.won === b.won && a.castle === b.castle && a.kills === b.kills;
+
+/** Safe to call again for the same finished game: it is listed once and gets the same answer. */
+export function recordResult(state: GameState): { record: Result; best: boolean } {
+  const fresh: Result = {
+    wave: state.wave, won: state.phase === 'won', castle: state.castle, kills: state.kills, date: new Date().toISOString(), seed: state.seed,
+  };
+  const old = readResults();
+  const known = old?.find((r) => sameGame(r, fresh));
+  if (known) return { record: known, best: old![0] === known };
+  const list = [...(old ?? []), fresh].sort(compare).slice(0, MAX_RESULTS);
+  if (old) write(RESULTS_KEY, list);
+  return { record: fresh, best: old !== null && list[0] === fresh };
+}

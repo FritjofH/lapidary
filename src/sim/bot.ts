@@ -3,7 +3,7 @@ import type { Command, Game } from './game';
 import { SIZE, WAYPOINTS, type Point } from '../data/balance';
 import { canBuild, cellIndex, inside, isReserved } from './grid';
 import { progress, recipesFor } from './recipes';
-import { levelCost, mergeResult } from './round';
+import { isBuilding, levelCost, mergeResult } from './round';
 import type { GameState, Tower } from './state';
 
 /** `naive` keeps the strongest gem it sees. `planner` also collects parts for recipes. */
@@ -18,24 +18,23 @@ const SPIRAL_ARMS = 8;
  * so it gains far more than a wall they can go around. Inner walls come first: each part works on its own.
  */
 function spiralWalls(center: Point): Point[] {
-  const corridor = [center];
-  const at = { ...center };
-  const turns = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-  for (let arm = 0; arm < SPIRAL_ARMS; arm++) {
-    const [dx, dy] = turns[arm % 4];
-    for (let step = 0; step < 2 * (Math.floor(arm / 2) + 1); step++) corridor.push({ x: (at.x += dx), y: (at.y += dy) });
-  }
-  const open = new Set(corridor.map((p) => cellIndex(p.x, p.y)));
-  // The mouth of the corridor stays free.
-  const end = corridor[corridor.length - 1];
-  const walls = new Map<number, Point>();
-  for (const c of corridor.slice(0, -1))
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++) {
-        const p = { x: c.x + dx, y: c.y + dy }, i = cellIndex(p.x, p.y);
-        if (inside(p.x, p.y) && !open.has(i) && !isReserved(p.x, p.y) && !(p.y < end.y)) walls.set(i, p);
-      }
+  const corridor = spiral(center), open = new Set(corridor.map(key));
+  const mouth = corridor[corridor.length - 1];
+  const isWall = (p: Point) => inside(p.x, p.y) && !isReserved(p.x, p.y) && !open.has(key(p)) && p.y >= mouth.y;
+  const walls = new Map(corridor.slice(0, -1).flatMap(around).filter(isWall).map((p) => [key(p), p]));
   return [...walls.values()];
+}
+
+const key = (p: Point) => cellIndex(p.x, p.y);
+const around = (c: Point): Point[] => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => ({ x: c.x + dx, y: c.y + dy })));
+
+function spiral(center: Point): Point[] {
+  const cells = [center], at = { ...center };
+  for (let arm = 0; arm < SPIRAL_ARMS; arm++) {
+    const [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][arm % 4];
+    for (let step = 0; step < 2 * (Math.floor(arm / 2) + 1); step++) cells.push({ x: (at.x += dx), y: (at.y += dy) });
+  }
+  return cells;
 }
 
 const MAZE: Point[] = SPIRALS.flatMap((i) => spiralWalls(WAYPOINTS[i]));
@@ -50,24 +49,28 @@ export function nextMazeCell(cells: readonly number[]): Point {
   throw new Error('No free cell left');
 }
 
-function effectPower(e: Effect, dps: number): number {
-  switch (e.k) {
-    case 'poison': return e.dps * 2;
-    case 'burn': return e.dps * 3;
-    case 'multi': return dps * (Math.min(e.targets, 6) - 1) * 0.7;
-    case 'cleave': return dps * e.pct * 1.5;
-    case 'crit': return dps * e.chance * (e.mult - 1);
-    case 'chain': return e.chance * e.damage * 3;
-    case 'slow': return 15 + e.pct * 60;
-    case 'stun': return e.chance * 300;
-    case 'armor': return e.amount * 4;
-    case 'curse': return (e.stat === 'armor' ? e.amount * 5 : e.amount * 150) * (e.airOnly ? 0.4 : 1);
-    case 'aura': return e.amount * (e.stat === 'range' ? 25 : 120);
-    case 'airBonus': return dps * 0.2;
-    case 'greed': return 80;
-    case 'mend': return 40;
-  }
-}
+const AURA_WORTH = { speed: 120, damage: 120, crit: 120, range: 25 };
+const CURSE_WORTH = { armor: 5, slow: 150, magic: 150 };
+
+type Worth = { [K in Effect['k']]: (e: Extract<Effect, { k: K }>, dps: number) => number };
+/** Rough worth of each effect, in damage per second. */
+const WORTH: Worth = {
+  poison: (e) => e.dps * 2,
+  burn: (e) => e.dps * 3,
+  multi: (e, dps) => dps * (Math.min(e.targets, 6) - 1) * 0.7,
+  cleave: (e, dps) => dps * e.pct * 1.5,
+  crit: (e, dps) => dps * e.chance * (e.mult - 1),
+  chain: (e) => e.chance * e.damage * 3,
+  slow: (e) => 15 + e.pct * 60,
+  stun: (e) => e.chance * 300,
+  armor: (e) => e.amount * 4,
+  curse: (e) => e.amount * CURSE_WORTH[e.stat] * (e.airOnly ? 0.4 : 1),
+  aura: (e) => e.amount * AURA_WORTH[e.stat],
+  airBonus: (_, dps) => dps * 0.2,
+  greed: () => 80,
+  mend: () => 40,
+};
+const effectPower = (e: Effect, dps: number) => (WORTH[e.k] as (e: Effect, dps: number) => number)(e, dps);
 
 export function power(kind: string): number {
   const def = TOWERS[kind], dps = def.damage / def.rate;
@@ -114,10 +117,10 @@ function upgradeKept(s: GameState): Command | null {
 
 /** The bot's next command, or null while a wave runs or the game is over. */
 export function nextMove(game: Game, style: BotStyle): Command | null {
-  const s = game.state, cost = levelCost(s);
-  if (s.phase === 'wave' || s.phase === 'won' || s.phase === 'lost') return null;
-  if (cost !== null && s.gold >= cost) return { type: 'upgradeOdds' };
+  const s = game.state;
+  if (!isBuilding(s)) return null;
+  if (s.gold >= (levelCost(s) ?? Infinity)) return { type: 'upgradeOdds' };
+  if (s.phase === 'place') return { type: 'place', ...nextMazeCell(s.cells) };
   if (s.phase === 'choose') return choose(s, style);
-  if (s.phase === 'ready') return (style === 'planner' && upgradeKept(s)) || { type: 'startWave' };
-  return { type: 'place', ...nextMazeCell(s.cells) };
+  return (style === 'planner' && upgradeKept(s)) || { type: 'startWave' };
 }

@@ -1,0 +1,37 @@
+.end { display: grid; gap: 20px; }
+.end > * { min-width: 0; }
+.end .dim { color: var(--dim); font-size: 14px; }
+.end .summary { display: grid; gap: 6px; }
+.end .summary:focus { outline: none; }
+.end .lead { font: 400 21px/1.25 var(--display); }
+.end.won .lead { color: var(--good); }
+.end.lost .lead { color: var(--bad); }
+.end .best { color: var(--brass); font-weight: 700; }
+
+.end dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0; padding: 14px 0; border: solid var(--line); border-width: 1px 0; }
+.end dt { color: var(--dim); font-size: 13px; }
+.end dd { margin: 0; font: 400 21px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+
+.end .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.end .actions button { flex: 1 1 130px; }
+
+.end h3 { font-size: 21px; }
+.end ol { margin: 0; padding: 0; list-style: none; display: grid; }
+.end .towers { gap: 14px; margin-top: 14px; }
+.end .towers li { display: flex; align-items: center; gap: 12px; }
+.end .towers svg { flex: none; }
+.end .tower { flex: 1; min-width: 0; }
+.end .line { display: flex; justify-content: space-between; gap: 12px; line-height: 1.25; }
+.end .line span { font-weight: 700; font-variant-numeric: tabular-nums; }
+.end .bar { height: 6px; margin: 5px 0 4px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.end .bar i { display: block; height: 100%; background: var(--brass); }
+.end small { display: block; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.end .records { counter-reset: rank; }
+.end .records li { counter-increment: rank; display: grid; grid-template-columns: 28px 1fr; padding: 10px 0; border-top: 1px solid var(--line); }
+.end .records li:first-child { border-top: 0; padding-top: 0; }
+.end .records li::before { content: counter(rank); grid-row: span 2; color: var(--dim); font: 400 21px/1.1 var(--display); }
+.end .records .won b { color: var(--brass); }
+.end .seed span, .end .seed-number { user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+
+@media (max-width: 480px) { .end dl { grid-template-columns: 1fr 1fr; } }

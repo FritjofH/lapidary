@@ -14,12 +14,12 @@ function groundTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE * PX;
   const g = canvas.getContext('2d')!;
-  g.fillStyle = '#28352c';
+  g.fillStyle = '#161c18';
   g.fillRect(0, 0, canvas.width, canvas.height);
   for (let y = 0; y < SIZE; y++)
     for (let x = 0; x < SIZE; x++) {
-      const n = hash(y * SIZE + x + 1), light = 24 + n * 6 + ((x + y) % 2) * 2.2;
-      g.fillStyle = `hsl(${128 + n * 24} ${15 + n * 9}% ${light}%)`;
+      const n = hash(y * SIZE + x + 1), light = 17 + n * 3.5 + ((x + y) % 2) * 1.8;
+      g.fillStyle = `hsl(${118 + n * 34} ${8 + n * 6}% ${light}%)`;
       g.beginPath();
       g.roundRect(x * PX + 1.5, y * PX + 1.5, PX - 3, PX - 3, 7);
       g.fill();

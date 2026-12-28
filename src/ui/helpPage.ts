@@ -1,0 +1,171 @@
+import { BOSS_CONTROL, CASTLE_HP, GEMS_PER_ROUND, LEVEL_COST, MAX_MVP, MVP_AURA, MVP_DAMAGE, ODDS, SIZE, WAYPOINTS, type Point } from '../data/balance';
+import { GEM_NAMES, GEM_TYPES, QUALITY_NAMES, RECIPES, TOWERS, type GemType } from '../data/towers';
+import { KIND_INFO, WAVES, type CreepKind } from '../data/waves';
+import { GEM_COLORS } from '../render/palette';
+import { cellIndex, findRoute, pathLength } from '../sim/grid';
+import { STONE } from '../sim/state';
+import { describeTower } from './describe';
+import { h, markup, openPage } from './dom';
+import './helpPage.css';
+import { towerIcon } from './icons';
+
+type Content = Parameters<typeof h>[2];
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+const section = (title: string, ...content: Content[]) => h('section', {}, h('h3', {}, title), ...content);
+const p = (...content: Content[]) => h('p', {}, ...content);
+const b = (text: string) => h('b', {}, text);
+const icon = (kind: string, size = 32) => markup(towerIcon(kind, size));
+
+function goal() {
+  return section('The goal',
+    p(`Creeps walk from the entrance, past ${WAYPOINTS.length - 2} checkpoints in order, to the vault. Each one that gets there damages it. The vault has ${CASTLE_HP} HP. Hold out for ${WAVES.length} waves to win.`));
+}
+
+function round() {
+  return section('Each round',
+    h('ol', {},
+      h('li', {}, b(`Place ${GEMS_PER_ROUND} gems.`), ' You see what each one is only once it is down.'),
+      h('li', {}, b('Keep 1.'), ` The other ${GEMS_PER_ROUND - 1} turn to stone. Stones do not attack, but they do block the way.`),
+      h('li', {}, b('Fight the wave.'), ' Your kept gems attack by themselves. Every kill pays gold.')),
+    p('Between waves you can remove a stone that is in your way, for free.'));
+}
+
+function sum(parts: string[], out: string) {
+  const names = `${parts.map((k) => TOWERS[k].name).join(' + ')} = ${TOWERS[out].name}`;
+  return h('figure', { class: 'sum' },
+    h('div', { 'aria-hidden': 'true' }, ...parts.flatMap((k, i) => [i > 0 && '+', icon(k)]), '=', icon(out, 40)),
+    h('figcaption', {}, names));
+}
+
+function merging() {
+  return section('Merge identical gems',
+    p(`Did you place 2 of the same type and quality this round? Merge them into one gem a quality higher. With 4, it goes up two. The merged gem is the one you keep, and the rest turn to stone. ${QUALITY_NAMES[5]} is the highest quality.`),
+    h('div', { class: 'sums' }, sum(['B1', 'B1'], 'B2'), sum(['B1', 'B1', 'B1', 'B1'], 'B3')));
+}
+
+function recipes() {
+  const { in: parts, out } = RECIPES[0];
+  return section('Combine different gems',
+    p('Recipes turn certain gems into a stronger special tower. There are two ways to make one:'),
+    h('ul', {},
+      h('li', {}, b('From this round’s gems.'), ' The special tower is then the one you keep.'),
+      h('li', {}, b('From gems you kept earlier.'), ' Do this at any time between waves. It does not use up your pick for the round.')),
+    p(b('The two do not mix:'), ' a new gem cannot join gems you already kept. The tower appears on the gem you select, and the other parts turn to stone.'),
+    h('div', { class: 'sums' }, sum(parts, out)));
+}
+
+/** Stones (#), gems (their letter) and the checkpoint (o). */
+const SPIRAL = [
+  '#########',
+  '........#',
+  '####Q##.#',
+  '#.....#.#',
+  '#.#.o.R.#',
+  '#.#...#.#',
+  '#.##B##.#',
+  '#.......#',
+  '#########',
+];
+const REACH = (SPIRAL.length - 1) / 2;
+const SPIRAL_CENTRE = WAYPOINTS[2];
+
+/** Builds the spiral on an empty board and asks the game for the real walk, so the picture cannot lie. */
+function walkSpiral() {
+  const empty = new Array<number>(SIZE * SIZE).fill(0), cells = empty.slice();
+  const left = SPIRAL_CENTRE.x - REACH, top = SPIRAL_CENTRE.y - REACH;
+  SPIRAL.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.' && c !== 'o') cells[cellIndex(left + x, top + y)] = STONE; }));
+  const route = findRoute(cells)!, extra = Math.round(pathLength(route) - pathLength(findRoute(empty)!));
+  const walk = route.map((at) => ({ x: at.x - left, y: at.y - top }));
+  const within = ({ x, y }: Point) => x >= 0 && y >= 0 && x < SPIRAL.length && y < SPIRAL.length;
+  const middle = walk.findIndex(({ x, y }) => x === REACH && y === REACH);
+  const start = walk.findIndex(within), end = walk.findIndex((at, i) => i > middle && !within(at));
+  return { extra, wayIn: walk.slice(start - 1, middle + 1), wayOut: walk.slice(middle, end + 1) };
+}
+
+function spiralTile(c: string, x: number, y: number) {
+  if (c === '.') return '';
+  if (c === 'o') return `<circle cx="${x}" cy="${y}" r=".42" fill="none" stroke="var(--text)" stroke-width=".12"/>`;
+  const stone = `<rect x="${x - 0.46}" y="${y - 0.46}" width=".92" height=".92" rx=".15" fill="#46574f"/>`;
+  return c === '#' ? stone : `${stone}<path d="M${x} ${y - 0.36}l.3.36-.3.36-.3-.36z" fill="${GEM_COLORS[c as GemType]}"/>`;
+}
+
+function maze() {
+  const { extra, wayIn, wayOut } = walkSpiral();
+  // In and out use the same corridor, so shift them apart, off every direction it runs in.
+  const line = (points: Point[], shift: number) => points.map(({ x, y }) => `${x + shift},${y - shift}`).join(' ');
+  const tiles = SPIRAL.flatMap((row, y) => [...row].map((c, x) => spiralTile(c, x, y))).join('');
+  const arrow = (id: string, color: string) =>
+    `<marker id="${id}" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0l6 3-6 3z" fill="${color}"/></marker>`;
+  const drawing = markup(`<svg viewBox="-1.6 -1.6 10.7 10.7" role="img" aria-label="A spiral of stones around a checkpoint. The path winds in to the middle and back out through the same corridor.">
+    <defs>${arrow('help-in', 'var(--brass)')}${arrow('help-out', '#6fdcee')}</defs>${tiles}
+    <g fill="none" stroke-width=".13" stroke-linejoin="round">
+      <polyline points="${line(wayIn, -0.15)}" stroke="var(--brass)" marker-end="url(#help-in)"/>
+      <polyline points="${line(wayOut, 0.15)}" stroke="#6fdcee" stroke-dasharray=".3 .2" marker-end="url(#help-out)"/>
+    </g></svg>`);
+  return section('Build a maze',
+    h('div', { class: 'maze' },
+      h('div', {},
+        p('Creeps take the shortest open way to the next checkpoint. Gems and stones block it, so the longer you make the walk, the more hits your gems get in. You can never close the path completely.'),
+        p(b('Try a spiral around a checkpoint.'), ' Creeps must reach the middle and come out again, so they walk the same corridor twice, past the same gems.'),
+        p(`The one shown makes the walk ${extra} cells longer. Start with a small wall and add to it every round.`)),
+      h('figure', {}, drawing,
+        h('figcaption', {}, h('span', { class: 'in' }, 'Way in'), h('span', { class: 'out' }, 'Way out')))));
+}
+
+function odds() {
+  const share = (v: number) => (v > 0 ? `${v}%` : h('span', { class: 'none', 'aria-label': 'none' }, '–'));
+  return section('Better odds',
+    p(`All ${GEM_TYPES.length} types are equally likely. Quality depends on your odds level, which you raise with gold at any time, even during a wave.`),
+    h('table', {},
+      h('thead', {}, h('tr', {}, ...['Level', 'Gold', ...QUALITY_NAMES.slice(0, ODDS[0].length)].map((name) => h('th', { scope: 'col' }, h('span', {}, name))))),
+      h('tbody', {}, ...ODDS.map((row, i) => h('tr', {},
+        h('th', { scope: 'row' }, i + 1), h('td', {}, i === 0 ? 'Start' : LEVEL_COST[i - 1].toLocaleString('en-GB')), ...row.map((v) => h('td', {}, share(v))))))),
+    p(`${QUALITY_NAMES[5]} gems never turn up by themselves. You can only merge your way to one.`));
+}
+
+function mvp() {
+  return section('MVP stacks',
+    p(`After each wave, the tower that dealt the most damage earns an MVP stack. Each stack adds ${pct(MVP_DAMAGE)} to all its damage. With ${MAX_MVP} stacks, the most a tower can have, it also gives other towers within ${MVP_AURA.radius} cells ${pct(MVP_AURA.amount)} more damage.`),
+    p('A special tower takes over the highest stack among the gems it was made from.'));
+}
+
+const wavesOf = (kind: CreepKind) => WAVES.flatMap((w, i) => (w.kind === kind ? [i + 1] : []));
+
+function special() {
+  const flying = wavesOf('flying'), bosses = wavesOf('boss'), { leak } = WAVES[bosses[0] - 1];
+  return section('Flyers and bosses',
+    p(b(`${KIND_INFO.flying.name} fly over the maze`), ` in straight lines from checkpoint to checkpoint. They first come in wave ${flying[0]}. Every gem can hit them, so keep some close to those lines.`),
+    p(b(`A ${KIND_INFO.boss.name} comes alone`), ` in waves ${bosses.join(', ')}. It feels only ${pct(BOSS_CONTROL)} of slows and stuns, and costs the vault ${leak} HP if it gets through.`));
+}
+
+const ROLES: Record<GemType, string> = {
+  B: 'Slows what it hits.',
+  D: 'Plain, heavy hits.',
+  E: 'Weak alone. Speeds up the towers around it.',
+  G: 'Poisons. Armour does not help against it.',
+  P: 'Strips armour, so every tower hits harder.',
+  Q: 'Attacks very fast, mostly at shorter range.',
+  R: 'Splashes creeps close to its target.',
+  Y: 'Hits several creeps at once.',
+};
+
+function stats(kind: string) {
+  const { gem, damage, rate, range } = TOWERS[kind];
+  return p(b(QUALITY_NAMES[gem!.quality - 1]), ` ${[`${damage} damage every ${rate} s`, `Reaches ${range} cells`, ...describeTower(kind)].join('. ')}.`);
+}
+
+function gems() {
+  const best = ODDS[0].length;
+  return section('The gems',
+    p('Higher quality makes a gem better at the same job. Here is each one at the lowest quality and at the best you can place.'),
+    h('ul', { class: 'gems' }, ...GEM_TYPES.map((t) => h('li', {},
+      icon(`${t}${best}`, 40), h('div', {}, h('h4', {}, GEM_NAMES[t]), p(ROLES[t]), stats(`${t}1`), stats(`${t}${best}`))))));
+}
+
+export function openHelp(): () => void {
+  // Focusable, so that the keyboard can scroll it.
+  const page = h('div', { class: 'help', role: 'region', 'aria-label': 'Rules', tabindex: 0 },
+    goal(), round(), merging(), recipes(), maze(), odds(), mvp(), special(), gems());
+  return openPage('How to play', page, { width: '800px' });
+}
