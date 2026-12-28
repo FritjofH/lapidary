@@ -17,13 +17,13 @@ export interface Wave {
 }
 
 export const KIND_INFO: Record<CreepKind, { name: string; hint: string }> = {
-  normal: { name: 'Beetles', hint: 'No tricks.' },
-  swarm: { name: 'Mites', hint: 'Many and weak. Area damage and extra targets shine.' },
-  fast: { name: 'Skitterers', hint: 'Quick on their feet. Slow them.' },
-  armored: { name: 'Shellbacks', hint: 'Heavy armour. Use amethyst, poison or burn.' },
-  warded: { name: 'Runebacks', hint: 'Resist poison, burn and lightning.' },
-  flying: { name: 'Moths', hint: 'They ignore the maze and fly from checkpoint to checkpoint.' },
-  boss: { name: 'Colossus', hint: 'One huge creep that shrugs off most slows and stuns.' },
+  normal: { name: 'Spiders', hint: 'No tricks.' },
+  swarm: { name: 'Rats', hint: 'Many and weak. Area damage and extra targets shine.' },
+  fast: { name: 'Vipers', hint: 'Quick. Slow them.' },
+  armored: { name: 'Crabs', hint: 'Heavy armour. Use amethyst, poison or burn.' },
+  warded: { name: 'Rune frogs', hint: 'Resist poison, burn and lightning.' },
+  flying: { name: 'Wasps', hint: 'They ignore the maze and fly from checkpoint to checkpoint.' },
+  boss: { name: 'Tyrant', hint: 'One huge creep that shrugs off most slows and stuns.' },
 };
 
 const CYCLE: CreepKind[] = ['normal', 'swarm', 'fast', 'flying', 'armored', 'normal', 'warded', 'flying', 'swarm', 'boss'];

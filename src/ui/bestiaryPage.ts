@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BOSS_CONTROL } from '../data/balance';
 import { GEM_NAMES, TOWERS, type GemType } from '../data/towers';
 import { KIND_INFO, WAVES, type CreepKind, type Wave } from '../data/waves';
-import { creepGeometry, wingGeometry } from '../render/creepMeshes';
+import { Herd } from '../render/creatures';
 import { armorFactor } from '../sim/combat';
 import './bestiaryPage.css';
 import { h, markup, openPage } from './dom';
@@ -134,7 +134,7 @@ function timeline(currentWave?: number) {
     h('ul', { class: 'key', 'aria-label': 'Marks' }, ...KINDS.map((k) => h('li', {}, mark(k, 12), KIND_INFO[k].name))));
 }
 
-const PORTRAIT = 264;
+const PORTRAIT = 264, PLAIN = new THREE.Color(1, 1, 1);
 
 /** Browsers allow only a few WebGL contexts, so one renderer draws every creep and copies it to plain canvases. */
 class Portraits {
@@ -142,10 +142,7 @@ class Portraits {
   private readonly renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(28, 1, 0.1, 20);
-  private readonly models = new Map<CreepKind, THREE.Group>();
-  private readonly wings: THREE.Mesh[] = [];
-  private readonly body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, flatShading: true });
-  private readonly wing = new THREE.MeshStandardMaterial({ color: '#efe3c4', side: THREE.DoubleSide, roughness: 0.8, emissive: '#5a4a2a', emissiveIntensity: 0.4 });
+  private readonly models = new Map<CreepKind, { root: THREE.Group; herd: Herd }>();
   private readonly visible = new Set<Element>();
   private readonly observer = new IntersectionObserver((entries) => {
     for (const e of entries) this.visible[e.isIntersecting ? 'add' : 'delete'](e.target);
@@ -155,8 +152,8 @@ class Portraits {
   constructor() {
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(PORTRAIT, PORTRAIT, false);
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
     const sun = new THREE.DirectionalLight('#ffe2b0', 3);
     sun.position.set(2, 4, 3);
     this.scene.add(sun, new THREE.HemisphereLight('#a9cfe0', '#2c3a2a', 1.4));
@@ -166,21 +163,12 @@ class Portraits {
   }
 
   private add(kind: CreepKind) {
-    const model = new THREE.Group();
-    model.add(new THREE.Mesh(creepGeometry(kind), this.body));
-    if (kind === 'flying') for (const side of [1, -1]) {
-      const wing = new THREE.Mesh(wingGeometry(), this.wing);
-      wing.scale.z = side;
-      wing.rotation.x = -0.35 * side;
-      this.wings.push(wing);
-      model.add(wing);
-    }
-    const { center, radius } = new THREE.Box3().setFromObject(model).getBoundingSphere(new THREE.Sphere());
-    for (const part of model.children) part.position.sub(center);
-    model.scale.setScalar(1.12 / radius);
-    model.visible = false;
-    this.scene.add(model);
-    this.models.set(kind, model);
+    const root = new THREE.Group(), herd = new Herd(kind, 1, root), { center, radius } = herd.creature.bounds;
+    root.scale.setScalar((kind === 'boss' ? 1.6 : 1.35) / radius);
+    herd.pool.mesh.position.copy(center).negate();
+    root.visible = false;
+    this.scene.add(root);
+    this.models.set(kind, { root, herd });
     const canvas = h('canvas', { width: PORTRAIT, height: PORTRAIT, 'aria-hidden': 'true' });
     this.canvases.set(kind, canvas);
     this.observer.observe(canvas);
@@ -199,12 +187,14 @@ class Portraits {
   }
 
   private draw(kind: CreepKind, time: number) {
-    const model = this.models.get(kind)!, context = this.canvases.get(kind)!.getContext('2d')!;
-    model.rotation.y = -0.7 + time * 0.5;
-    if (time > 0) for (const wing of this.wings) wing.rotation.x = -Math.sin(time * 5) * 0.6 * wing.scale.z;
-    model.visible = true;
+    const { root, herd } = this.models.get(kind)!, context = this.canvases.get(kind)!.getContext('2d')!;
+    root.rotation.y = -0.7 + time * 0.5;
+    herd.begin();
+    herd.walk(new THREE.Matrix4(), time * 1.1, PLAIN);
+    herd.end();
+    root.visible = true;
     this.renderer.render(this.scene, this.camera);
-    model.visible = false;
+    root.visible = false;
     context.clearRect(0, 0, PORTRAIT, PORTRAIT);
     context.drawImage(this.renderer.domElement, 0, 0, PORTRAIT, PORTRAIT);
   }
@@ -212,9 +202,6 @@ class Portraits {
   dispose() {
     cancelAnimationFrame(this.frame);
     this.observer.disconnect();
-    for (const model of this.models.values()) for (const part of model.children) (part as THREE.Mesh).geometry.dispose();
-    this.body.dispose();
-    this.wing.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

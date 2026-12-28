@@ -3,7 +3,7 @@
 
 .bestiary .strip { display: grid; grid-template-columns: repeat(25, minmax(0, 1fr)); gap: 3px; }
 .bestiary .strip > div { display: grid; justify-items: center; align-content: center; gap: 3px; height: 42px; border: 1px solid transparent; border-bottom: 3px solid var(--kind); border-radius: 4px; background: var(--raised); font-size: 12px; line-height: 1; color: var(--dim); cursor: pointer; font-variant-numeric: tabular-nums; }
-.bestiary .strip > div:hover, .bestiary .strip > [aria-selected='true'] { background: #2f463c; color: var(--text); }
+.bestiary .strip > div:hover, .bestiary .strip > [aria-selected='true'] { background: #6b5030; color: var(--text); }
 .bestiary .strip > [aria-current] { border-color: var(--brass); box-shadow: 0 0 0 2px var(--brass); color: var(--brass); font-weight: 800; }
 .bestiary .strip > div:focus-visible { outline-color: var(--text); }
 .bestiary .readout { margin-top: 12px; min-height: 1.4em; font-weight: 700; font-variant-numeric: tabular-nums; }

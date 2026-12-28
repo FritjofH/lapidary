@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 
 export interface Part { geometry: THREE.BufferGeometry; material: THREE.MeshLambertMaterial }
 export type GroundMap = 'grass' | 'dirt' | 'grass-normal' | 'dirt-normal';
@@ -35,6 +35,7 @@ function staticParts(root: THREE.Object3D): Part[] {
 /** Loaded art. Everything here may be missing: each user has a simple shape to fall back on. */
 export class Art {
   private readonly models = new Map<string, THREE.Object3D>();
+  private readonly clips: THREE.AnimationClip[] = [];
   private readonly maps = new Map<GroundMap, THREE.Texture>();
 
   async load(onProgress: (share: number) => void) {
@@ -42,7 +43,7 @@ export class Art {
     const maps: GroundMap[] = ['grass', 'dirt', 'grass-normal', 'dirt-normal'];
     let done = 0;
     const jobs = [
-      ...['nature', 'units'].map(async (file) => this.addModels((await loader.loadAsync(`${base}${file}.glb`)).scene)),
+      ...['nature', 'units'].map(async (file) => this.addModels(await loader.loadAsync(`${base}${file}.glb`))),
       ...maps.map(async (name) => {
         const map = await images.loadAsync(`${base}${name}.webp`);
         map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -53,7 +54,16 @@ export class Art {
     await Promise.all(jobs);
   }
 
-  addModels(scene: THREE.Object3D) { for (const child of scene.children) this.models.set(child.name, child); }
+  addModels({ scene, animations }: Pick<GLTF, 'scene' | 'animations'>) {
+    for (const child of scene.children) this.models.set(child.name, child);
+    this.clips.push(...animations);
+  }
+  /** The clip of a model whose name ends like this. Several models may share a clip name, so the tracks decide. */
+  clip(model: string, name: string) {
+    const bones = new Set<string>();
+    this.models.get(model)?.traverse((o) => bones.add(o.name));
+    return this.clips.find((c) => c.name.endsWith(name) && c.tracks.some((t) => bones.has(t.name.split('.')[0]))) ?? null;
+  }
   model(name: string) { return this.models.get(name) ?? null; }
   map(name: GroundMap) { return this.maps.get(name) ?? null; }
 

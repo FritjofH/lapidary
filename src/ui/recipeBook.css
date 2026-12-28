@@ -2,7 +2,7 @@
 .book > :not(.recipes) { margin-inline: 14px; }
 .book header { display: flex; align-items: center; justify-content: space-between; }
 .book h2 { font-size: 25px; }
-.book input { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: #0d1512; user-select: text; -webkit-user-select: text; }
+.book input { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: #1a120a; user-select: text; -webkit-user-select: text; }
 .book input::placeholder { color: var(--dim); opacity: 1; }
 .book .filters { display: flex; gap: 6px; }
 .book .filters button { flex: 1; min-height: 36px; padding: 5px 8px; font-size: 14px; }
@@ -19,7 +19,7 @@
 .book .recipe.ready { background: #e0b25c1f; box-shadow: inset 4px 0 var(--brass); }
 .book .recipe.ready small { color: var(--brass); font-weight: 700; }
 .book .recipe.secret { padding-bottom: 4px; }
-.book .head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 4px 0; border: 0; background: none; text-align: left; }
+.book .head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 4px 0; border: 0; background: none; box-shadow: none; text-align: left; }
 .book .head svg, .book .part svg { flex: none; }
 .book .head .name { flex: 1; font: 400 18px/1.2 var(--display); }
 .book .head small { display: block; font: 500 13px/1.3 var(--body); color: var(--dim); }

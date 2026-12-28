@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { TICK } from '../data/balance';
-import { TOWERS } from '../data/towers';
+import { TOWERS, type GemType } from '../data/towers';
 import type { CombatEvent, Creep, Shot } from '../sim/combat';
 import { toWorld } from './board';
+import type { Glows } from './glow';
 import { GEM_COLORS } from './palette';
 import { Pool } from './pool';
 
@@ -11,8 +12,20 @@ const colorOf = (kind: string) => new THREE.Color(GEM_COLORS[TOWERS[kind].colors
 const COLORS = new Map(Object.keys(TOWERS).map((k) => [k, colorOf(k)]));
 const GOLD = new THREE.Color('#ffc94d'), BLOOD = new THREE.Color('#b9e06a');
 
+/** How the shots of each gem fly: `size` across and along, glow, how far the trail reaches back, and how high they arc. */
+interface ShotStyle { size: [number, number]; glow: number; trail: number; arc: number }
+const SHOTS: Record<GemType, ShotStyle> = {
+  B: { size: [0.9, 3.2], glow: 0.7, trail: 0.5, arc: 0 }, D: { size: [0.7, 4.5], glow: 0.7, trail: 0.7, arc: 0 },
+  E: { size: [1.3, 1.3], glow: 0.9, trail: 0.4, arc: 0.4 }, G: { size: [1.5, 1.7], glow: 0.7, trail: 0.4, arc: 0.9 },
+  P: { size: [1, 2.6], glow: 0.7, trail: 0.4, arc: 0 }, Q: { size: [0.6, 3], glow: 0.5, trail: 0.4, arc: 0 },
+  R: { size: [1.7, 2], glow: 1.3, trail: 0.7, arc: 0.7 }, Y: { size: [0.6, 5], glow: 0.7, trail: 0.8, arc: 0 },
+};
+const shotOf = (kind: string) => SHOTS[TOWERS[kind].colors[0]];
+const LIGHTNING = new THREE.Color('#ff7ad0');
+
+interface Flash { at: THREE.Vector3; size: number; life: number; color: THREE.Color }
 interface Spark { at: THREE.Vector3; v: THREE.Vector3; life: number; size: number; color: THREE.Color }
-interface Bolt { line: THREE.LineSegments; life: number }
+interface Bolt { points: THREE.Vector3[]; life: number }
 
 export const creepPosition = (c: Creep, alpha: number) => {
   const ahead = c.stun > 0 ? 0 : c.speed * TICK * alpha;
@@ -25,18 +38,35 @@ export class Effects {
   private readonly sparkPool: Pool;
   private sparks: Spark[] = [];
   private bolts: Bolt[] = [];
+  private flashes: Flash[] = [];
   private readonly dummy = new THREE.Object3D();
 
-  constructor(private readonly scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, private readonly glows: Glows) {
     const glow = new THREE.MeshBasicMaterial({ toneMapped: false });
-    this.shots = new Pool(new THREE.OctahedronGeometry(0.11).scale(1, 1, 2.4), glow, 600, scene);
+    this.shots = new Pool(new THREE.OctahedronGeometry(0.1), glow, 600, scene);
     this.sparkPool = new Pool(new THREE.TetrahedronGeometry(0.07), glow, 900, scene);
   }
 
   handle(e: CombatEvent) {
-    if (e.type === 'hit') this.burst(toWorld(e.x, e.y, e.air ? FLY_HEIGHT : 0.3), COLORS.get(e.kind)!, e.crit ? 14 : 3, e.crit ? 4 : 2);
-    if (e.type === 'death') this.burst(toWorld(e.creep.x, e.creep.y, e.creep.air ? FLY_HEIGHT : 0.3), e.lucky ? GOLD : BLOOD, e.creep.kind === 'boss' ? 70 : 9, e.creep.kind === 'boss' ? 6 : 2.6);
+    if (e.type === 'hit') this.hit(e);
+    if (e.type === 'death') this.death(e);
     if (e.type === 'bolt') this.bolt(e.points.map((p) => toWorld(p.x, p.y, p.air ? FLY_HEIGHT : 0.4)));
+  }
+
+  private hit(e: Extract<CombatEvent, { type: 'hit' }>) {
+    const at = toWorld(e.x, e.y, e.air ? FLY_HEIGHT : 0.3), color = COLORS.get(e.kind)!;
+    this.burst(at, color, e.crit ? 14 : 3, e.crit ? 4 : 2);
+    this.flash(at, e.crit ? 2.6 : shotOf(e.kind).glow * 1.5, color);
+  }
+
+  private death({ creep, lucky }: Extract<CombatEvent, { type: 'death' }>) {
+    const at = toWorld(creep.x, creep.y, creep.air ? FLY_HEIGHT : 0.3), boss = creep.kind === 'boss';
+    this.burst(at, lucky ? GOLD : BLOOD, boss ? 70 : 9, boss ? 6 : 2.6);
+    if (lucky || boss) this.flash(at, boss ? 9 : 3, GOLD);
+  }
+
+  private flash(at: THREE.Vector3, size: number, color: THREE.Color) {
+    if (this.flashes.length < 120) this.flashes.push({ at, size, life: 1, color });
   }
 
   burst(at: THREE.Vector3, color: THREE.Color, count: number, speed: number) {
@@ -46,49 +76,44 @@ export class Effects {
     }
   }
 
+  /** Lightning is a jagged string of lights. */
   private bolt(points: THREE.Vector3[]) {
     points[0].y = 1;
-    const vertices: THREE.Vector3[] = [];
-    for (let i = 1; i < points.length; i++) {
-      let last = points[i - 1];
-      for (let k = 1; k <= 6; k++) {
-        const p = points[i - 1].clone().lerp(points[i], k / 6);
-        if (k < 6) p.add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.45));
-        vertices.push(last, p);
-        last = p;
-      }
-    }
-    const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(vertices), new THREE.LineBasicMaterial({ color: new THREE.Color(3, 1.4, 2.2), transparent: true, toneMapped: false }));
-    this.scene.add(line);
-    this.bolts.push({ line, life: 1 });
+    const jagged: THREE.Vector3[] = [];
+    for (let i = 1; i < points.length; i++)
+      for (let k = 0; k < 10; k++)
+        jagged.push(points[i - 1].clone().lerp(points[i], k / 10).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.3)));
+    this.bolts.push({ points: jagged, life: 1 });
+    for (const p of points.slice(1)) this.flash(p, 2, LIGHTNING);
   }
 
   update(dt: number, shots: readonly Shot[], alpha: number, heights: Map<number, number>) {
     this.drawShots(shots, alpha, heights);
     this.drawSparks(dt);
-    this.bolts = this.bolts.filter((b) => {
-      b.life -= dt * 5;
-      (b.line.material as THREE.LineBasicMaterial).opacity = b.life;
-      if (b.life > 0) return true;
-      this.scene.remove(b.line);
-      b.line.geometry.dispose();
-      (b.line.material as THREE.Material).dispose();
-      return false;
-    });
+    this.bolts = this.bolts.filter((b) => (b.life -= dt * 4) > 0);
+    for (const b of this.bolts) for (const p of b.points) this.glows.add(p, 0.75, LIGHTNING, b.life * 1.6);
+    this.flashes = this.flashes.filter((f) => (f.life -= dt * 5) > 0);
+    for (const f of this.flashes) this.glows.add(f.at, f.size * (1.4 - f.life * 0.6), f.color, f.life);
   }
 
   private drawShots(shots: readonly Shot[], alpha: number, heights: Map<number, number>) {
     this.shots.begin();
-    for (const s of shots) {
-      const t = Math.min(1, 1 - (s.left - alpha * TICK) / s.time), { x, y, id } = s.from.tower;
-      const to = creepPosition(s.to, alpha).add(new THREE.Vector3(0, 0.3, 0));
-      this.dummy.position.copy(toWorld(x, y, heights.get(id) ?? 0.8)).lerp(to, t);
-      this.dummy.lookAt(to);
-      this.dummy.scale.setScalar(1);
-      this.dummy.updateMatrix();
-      this.shots.add(this.dummy.matrix, COLORS.get(s.from.def.id));
-    }
+    for (const s of shots) this.drawShot(s, alpha, heights.get(s.from.tower.id) ?? 0.8);
     this.shots.end();
+  }
+
+  private drawShot(s: Shot, alpha: number, height: number) {
+    const { tower, def } = s.from, style = shotOf(def.id), color = COLORS.get(def.id)!, { dummy } = this;
+    const from = toWorld(tower.x, tower.y, height), to = creepPosition(s.to, alpha).add(new THREE.Vector3(0, 0.3, 0));
+    const at = (t: number) => { const p = from.clone().lerp(to, t); p.y += style.arc * 4 * t * (1 - t); return p; };
+    const t = Math.min(1, 1 - (s.left - alpha * TICK) / s.time), back = style.trail / Math.max(0.5, from.distanceTo(to));
+    dummy.position.copy(at(t));
+    dummy.lookAt(at(Math.min(1, t + 0.05)).add(new THREE.Vector3(0, 0.0001, 0)));
+    dummy.scale.set(style.size[0], style.size[0], style.size[1]);
+    dummy.updateMatrix();
+    this.shots.add(dummy.matrix, color);
+    this.glows.add(dummy.position, style.glow, color);
+    for (const k of [1, 2, 3]) if (t > back * k * 0.33) this.glows.add(at(t - back * k * 0.33), style.glow * (1 - k * 0.22), color, 0.7 - k * 0.17);
   }
 
   private drawSparks(dt: number) {

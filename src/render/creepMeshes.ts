@@ -25,7 +25,7 @@ function legs(color: string, reach: number, height: number, thick = 0.035) {
 const eyes = (x: number, y: number, z: number, size: number, color: string) =>
   [-1, 1].map((side) => part(ball(0), color, [x, y, side * z], [size, size, size]));
 
-/** All creeps face +x and are about one cell long. */
+/** Simple figures for when the art did not load. All creeps face +x and are about one cell long. */
 const BODIES: Record<CreepKind, () => THREE.BufferGeometry[]> = {
   normal: () => [
     part(ball(), '#6d4a35', [-0.08, 0.27, 0], [0.34, 0.2, 0.25]), part(ball(), '#3c2b25', [0.27, 0.23, 0], [0.14, 0.12, 0.15]),
@@ -49,7 +49,7 @@ const BODIES: Record<CreepKind, () => THREE.BufferGeometry[]> = {
   ],
   flying: () => [
     part(ball(), '#d9cdb4', [-0.05, 0, 0], [0.3, 0.12, 0.12]), part(ball(), '#a8977a', [0.24, 0.02, 0], [0.1, 0.1, 0.1]),
-    ...eyes(0.3, 0.05, 0.07, 0.04, '#7a2c2c'),
+    ...eyes(0.3, 0.05, 0.07, 0.04, '#7a2c2c'), ...[-1, 1].map((side) => part(ball(0), '#efe3c4', [0, 0.1, side * 0.35], [0.2, 0.02, 0.3])),
   ],
   boss: () => [
     part(ball(), '#4a3040', [-0.1, 0.75, 0], [0.95, 0.6, 0.72]), part(ball(), '#2c1d28', [0.85, 0.6, 0], [0.36, 0.32, 0.38]),
@@ -60,10 +60,3 @@ const BODIES: Record<CreepKind, () => THREE.BufferGeometry[]> = {
 };
 
 export const creepGeometry = (kind: CreepKind) => mergeGeometries(BODIES[kind]());
-
-/** One wing, hinged on the x axis; the other is its mirror. */
-export function wingGeometry() {
-  const shape = new THREE.Shape();
-  shape.moveTo(0.18, 0).quadraticCurveTo(0.4, 0.45, 0.05, 0.62).quadraticCurveTo(-0.35, 0.6, -0.28, 0);
-  return new THREE.ShapeGeometry(shape, 6).rotateX(Math.PI / 2);
-}

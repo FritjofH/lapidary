@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MAX_MVP, type Point } from '../data/balance';
 import { TOWERS, type Effect } from '../data/towers';
+import type { CombatEvent } from '../sim/combat';
 import type { Game } from '../sim/game';
 import { inside, Track } from '../sim/grid';
 import type { Hover } from '../preview';
@@ -11,13 +12,16 @@ import type { Tower } from '../sim/state';
 import { buildBoard, MID, toWorld } from './board';
 import { CreepView } from './creeps';
 import { Effects } from './effects';
+import { SUN } from './gemMaterial';
 import { buildTower, type TowerModel } from './gemMeshes';
+import { Glows } from './glow';
 import { Ground } from './ground';
 import { GEM_COLORS } from './palette';
 import { Pool } from './pool';
 import { buildScenery } from './scenery';
 import { StoneView } from './stones';
 
+const HOARD = new THREE.Color('#ffb040'), FIRE = new THREE.Color('#ff5a1a');
 const PATH = new THREE.Color('#fff0c4'), PATH_NEW = new THREE.Color('#7df0c8');
 const HAZE = '#b5cfc0';
 const HOME = { target: [0, 0, 0.8], position: [0, 39, 25] } as const;
@@ -39,11 +43,13 @@ export class View {
   private readonly scene = new THREE.Scene();
   private readonly creeps: CreepView;
   private readonly effects: Effects;
+  private readonly glows: Glows;
   private readonly stones: StoneView;
   private readonly arrows: Pool;
-  private readonly towers = new Map<number, TowerModel & { kind: string; halo: THREE.Mesh; born: number }>();
+  private readonly towers = new Map<number, TowerModel & { kind: string; halo: THREE.Mesh; born: number; color: THREE.Color; burn: number }>();
   private readonly heights = new Map<number, number>();
   private readonly dummy = new THREE.Object3D();
+  private readonly ahead = new THREE.Vector3();
   private readonly ghost: THREE.Mesh;
   private readonly rangeRing = ringMesh('#fff1c9', 0.75);
   private readonly auraRing = ringMesh('#7df0c8', 0.6);
@@ -86,7 +92,8 @@ export class View {
     this.ghost = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.06, 0.94), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, toneMapped: false }));
     this.scene.add(this.ghost);
     this.creeps = new CreepView(this.scene);
-    this.effects = new Effects(this.scene);
+    this.glows = new Glows(1500, this.scene);
+    this.effects = new Effects(this.scene, this.glows);
 
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.12, screenSpacePanning: false, minDistance: 7, maxDistance: 60, maxPolarAngle: 1.25, minPolarAngle: 0.05 });
@@ -100,7 +107,7 @@ export class View {
 
   private addLights() {
     const sun = this.sun;
-    sun.position.set(-22, 27, 6);
+    sun.position.copy(SUN).multiplyScalar(35);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 28, bottom: -28, near: 1, far: 90 });
@@ -193,24 +200,25 @@ export class View {
   clear() {
     for (const [id, model] of this.towers) this.removeTower(id, model.root);
     this.stones.clear();
+    this.creeps.clear();
     this.drawnCells = null;
   }
 
   render(game: Game, { dt, alpha, selected, hover }: Frame) {
     this.time += dt;
     const combat = game.state.phase === 'wave' ? game.combat : null;
+    this.glows.begin(this.camera);
     this.syncTowers(game.state.towers, dt);
     this.syncBoard(game, hover, dt);
     this.syncRings(game.state.towers.find((t) => t.id === selected));
     this.drawPath(game.route, hover);
-    this.creeps.update(combat?.creeps ?? [], alpha, this.time, this.camera);
-    for (const e of game.combat?.events ?? []) {
-      this.effects.handle(e);
-      if (e.type === 'leak' && this.canShake) this.shake = Math.min(0.5, this.shake + 0.12 + e.damage * 0.01);
-    }
+    this.creeps.update(combat?.creeps ?? [], alpha, dt, this.camera);
+    for (const e of game.combat?.events ?? []) this.react(e);
     this.effects.update(dt, combat?.shots ?? [], alpha, this.heights);
     this.scenery.update(this.time);
     this.hoard.rotation.y = this.time;
+    this.glows.add(this.hoard.getWorldPosition(new THREE.Vector3()), 2.4, HOARD, 0.8);
+    this.glows.end();
     this.controls.target.clamp(new THREE.Vector3(-MID, 0, -MID), new THREE.Vector3(MID, 0, MID));
     this.controls.update();
     this.drawShaken(dt);
@@ -228,6 +236,12 @@ export class View {
     }
     this.ground.setCursor(hover && phase === 'place' ? toWorld(hover.x, hover.y) : null, dt);
     this.ground.update(dt);
+  }
+
+  private react(e: CombatEvent) {
+    this.effects.handle(e);
+    if (e.type === 'death') this.creeps.fell(e.creep);
+    if (e.type === 'leak' && this.canShake) this.shake = Math.min(0.5, this.shake + 0.12 + e.damage * 0.01);
   }
 
   /** Only buildings cast real shadows, so they are redrawn for a moment after something was built and then kept. */
@@ -252,14 +266,14 @@ export class View {
 
   private addTower(t: Tower) {
     const model = buildTower(TOWERS[t.kind]);
-    const color = GEM_COLORS[TOWERS[t.kind].colors[0]];
-    const halo = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.52, 32).rotateX(-Math.PI / 2).translate(0, 0.05, 0), new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide }));
+    const def = TOWERS[t.kind], color = new THREE.Color(GEM_COLORS[def.colors[0]]);
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.64, 32).rotateX(-Math.PI / 2).translate(0, 0.05, 0), new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide }));
     model.root.add(halo);
     model.root.position.copy(toWorld(t.x, t.y));
     this.scene.add(model.root);
     this.heights.set(t.id, model.height);
-    this.towers.set(t.id, { ...model, kind: t.kind, halo, born: this.time });
-    this.effects.burst(toWorld(t.x, t.y, model.height), new THREE.Color(color), 12, 2.5);
+    this.towers.set(t.id, { ...model, kind: t.kind, halo, born: this.time, color: def.colors[0] === 'D' ? color.clone().multiplyScalar(0.45) : color, burn: Math.max(0, ...def.effects.map((e) => (e.k === 'burn' ? e.radius : 0))) });
+    this.effects.burst(toWorld(t.x, t.y, model.height), color, 12, 2.5);
   }
 
   private syncTowers(towers: readonly Tower[], dt: number) {
@@ -275,7 +289,18 @@ export class View {
       model.shards.rotation.y -= dt * 1.1;
       model.halo.visible = t.fresh || t.mvp >= MAX_MVP;
       model.halo.scale.setScalar(t.fresh ? 1.05 + Math.sin(this.time * 5) * 0.08 : 1.1);
+      this.lightTower(t, model);
     }
+  }
+
+  /** Coloured light round the gem and on the ground, and the heat of towers that burn. */
+  private lightTower({ x, y, kind, id }: Tower, { gem, color, burn }: { gem: THREE.Object3D; color: THREE.Color; burn: number }) {
+    const at = toWorld(x, y, gem.position.y), quality = TOWERS[kind].gem?.quality ?? 6, beat = 1 + Math.sin(this.time * 2.2 + id) * 0.12;
+    this.glows.pour(at.x, at.z, 1.8 + quality * 0.16, color, 0.3 * beat);
+    // Behind the gem as the camera sees it, so that the light surrounds the gem and does not cover it.
+    at.addScaledVector(this.camera.getWorldDirection(this.ahead), 0.6);
+    this.glows.add(at, 1.4 + quality * 0.17, color, (0.35 + quality * 0.06) * beat);
+    if (burn > 0) this.glows.pour(at.x, at.z, burn * 2.1, FIRE, 0.17 + Math.sin(this.time * 5 + id) * 0.04);
   }
 
   private syncRings(tower: Tower | undefined) {
@@ -312,9 +337,10 @@ export class View {
   private drawArrows(track: Track, color: THREE.Color) {
     for (let d = (this.time * 1.2) % 1; d < track.length; d += 1) {
       const p = track.at(d);
-      this.dummy.position.copy(toWorld(p.x, p.y, 0.045));
+      // To the right of the middle, so that a way in and a way out keep apart.
+      this.dummy.position.copy(toWorld(p.x - p.dy * 0.2, p.y + p.dx * 0.2, 0.045));
       this.dummy.rotation.set(0, Math.atan2(-p.dy, p.dx), 0);
-      this.dummy.scale.setScalar(0.8);
+      this.dummy.scale.setScalar(0.65);
       this.dummy.updateMatrix();
       this.arrows.add(this.dummy.matrix, color);
     }

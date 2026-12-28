@@ -1,5 +1,6 @@
 import { TOWERS, type GemType } from '../data/towers';
 import { GEM_COLORS } from '../render/palette';
+import { portrait } from '../render/portraits';
 
 /** Outline and facet lines per cut, on a 32 × 32 grid. They match the 3D shapes. */
 const SHAPES: Record<GemType, [outline: string, facets: string]> = {
@@ -14,17 +15,17 @@ const SHAPES: Record<GemType, [outline: string, facets: string]> = {
 };
 
 let nextId = 0;
-function gemSvg(type: GemType, size: number, second?: GemType, title = '') {
+function gemSvg(type: GemType, size: number, second?: GemType) {
   const [outline, facets] = SHAPES[type], color = GEM_COLORS[type];
   const id = `gem-${nextId++}`;
   const fill = second
     ? `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset=".35" stop-color="${color}"/><stop offset=".75" stop-color="${GEM_COLORS[second]}"/></linearGradient></defs>`
     : '';
-  return `<svg class="gem" width="${size}" height="${size}" viewBox="0 0 32 32" ${title ? `role="img" aria-label="${title}"` : 'aria-hidden="true"'}>${fill}<path d="${outline}" fill="${second ? `url(#${id})` : color}" stroke="#0a100d" stroke-width="1"/><path d="${facets}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1"/></svg>`;
+  return `<svg class="gem" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true">${fill}<path d="${outline}" fill="${second ? `url(#${id})` : color}" stroke="#0a100d" stroke-width="1"/><path d="${facets}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1"/></svg>`;
 }
 
-/** Markup for the icon of any gem or special tower. */
+/** Markup for the icon of any gem or special tower: a picture of the real one, or a drawing without a page. */
 export function towerIcon(kind: string, size = 32): string {
-  const def = TOWERS[kind], [main, second] = def.colors;
-  return gemSvg(main, size, second);
+  const picture = portrait(kind), [main, second] = TOWERS[kind].colors;
+  return picture ? `<img class="gem" src="${picture}" width="${size}" height="${size}" alt="" draggable="false">` : gemSvg(main, size, second);
 }
