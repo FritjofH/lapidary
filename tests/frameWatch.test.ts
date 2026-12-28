@@ -16,3 +16,10 @@ it('keeps the picture sharp when something else caps the frame rate', () => {
 it('makes the picture coarser until a slow graphics card keeps up', () => {
   expect(play((lowered) => 30 * 0.75 ** lowered)).toBe(2);
 });
+
+it('is not fooled into a coarser picture by a slow start under a frame cap', () => {
+  let lowered = 0;
+  const watch = new FrameWatch(() => lowered++, () => lowered--);
+  for (let i = 0; i < 2000; i++) watch.add(i < 10 ? 150 : 33.3);
+  expect(lowered).toBe(0);
+});

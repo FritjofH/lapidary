@@ -6,33 +6,33 @@ const GAP_MS = 200;
 const WORTH_IT = 0.93;
 
 /**
- * Calls `onSlow` when a whole window of frames averages below 55 fps. When that did not help, as when
+ * Calls `onSlow` when a typical frame in a window is slower than 55 fps. When that did not help, as when
  * the system caps the frame rate to save power, it calls `onUseless` once and then leaves things alone.
  */
 export class FrameWatch {
-  private sum = 0;
-  private count = 0;
+  private times: number[] = [];
   private before: number | null = null;
   private done = false;
   constructor(private readonly onSlow: () => void, private readonly onUseless: () => void) {}
 
   add(ms: number) {
     if (this.done) return;
-    if (ms > GAP_MS) { this.sum = this.count = 0; return; }
-    this.sum += ms;
-    if (++this.count < WINDOW) return;
-    this.judge(this.sum / this.count);
-    this.sum = this.count = 0;
+    if (ms > GAP_MS) { this.times = []; return; }
+    this.times.push(ms);
+    if (this.times.length < WINDOW) return;
+    // The middle frame, so that a few hitches do not count as slow drawing.
+    this.judge(this.times.sort((a, b) => a - b)[WINDOW / 2]);
+    this.times = [];
   }
 
-  private judge(average: number) {
-    if (this.before !== null && average > this.before * WORTH_IT) {
+  private judge(typical: number) {
+    if (this.before !== null && typical > this.before * WORTH_IT) {
       this.done = true;
       this.onUseless();
       return;
     }
-    const slow = average > SLOW_MS;
-    this.before = slow ? average : null;
+    const slow = typical > SLOW_MS;
+    this.before = slow ? typical : null;
     if (slow) this.onSlow();
   }
 }
