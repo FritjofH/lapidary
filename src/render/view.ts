@@ -286,7 +286,6 @@ export class View {
       const model = this.towers.get(t.id)!, age = Math.min(1, (this.time - model.born) * 3.5);
       model.gem.rotation.y += dt * (t.fresh ? 1.6 : 0.5);
       model.gem.position.y = model.height + Math.sin(this.time * 1.8 + t.id) * 0.04 + (1 - age) ** 2 * 1.4;
-      model.shards.rotation.y -= dt * 1.1;
       model.halo.visible = t.fresh || t.mvp >= MAX_MVP;
       model.halo.scale.setScalar(t.fresh ? 1.05 + Math.sin(this.time * 5) * 0.08 : 1.1);
       this.lightTower(t, model);

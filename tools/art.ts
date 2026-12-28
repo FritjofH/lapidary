@@ -28,7 +28,7 @@ async function pack(files: string[], target: string, textureSize: number) {
 mkdirSync(out, { recursive: true });
 const gltf = (dir: string, ext: string) => readdirSync(join(raw, dir)).filter((f) => f.endsWith(ext)).sort().map((f) => join(raw, dir, f));
 await pack(gltf('nature', '.gltf'), join(out, 'nature.glb'), 1024);
-await pack(gltf('units', '.glb'), join(out, 'units.glb'), 512);
+await pack([...gltf('units', '.glb'), ...gltf('towers', '.glb')], join(out, 'units.glb'), 512);
 for (const [from, to] of [['leafy_grass', 'grass'], ['brown_mud_03', 'dirt']]) {
   // Only the light and dark of the photo is used; the colours are painted in the shader.
   await sharp(join(raw, 'ground', `${from}_Diffuse.jpg`)).greyscale().normalise().webp({ quality: 72 }).toFile(join(out, `${to}.webp`));

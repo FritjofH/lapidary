@@ -3,13 +3,20 @@ import { describe, expect, it } from 'vitest';
 import { TOWERS } from '../src/data/towers';
 import { KIND_INFO, type CreepKind } from '../src/data/waves';
 import { Herd } from '../src/render/creatures';
-import { buildTower } from '../src/render/gemMeshes';
+import { FIGURES } from '../src/render/figures';
+import { buildTower, tierOf } from '../src/render/gemMeshes';
 
 describe('tower models', () => {
   it.each(Object.keys(TOWERS))('builds %s, no wider than the room between two walks', (kind) => {
     const { root, height } = buildTower(TOWERS[kind]), size = new Box3().setFromObject(root).getSize(new Vector3());
     expect(height).toBeGreaterThan(0.5);
     expect(Math.max(size.x, size.z)).toBeLessThan(1.7);
+  });
+  it('gives every special tower, and only those, a figure', () => {
+    expect(Object.keys(FIGURES).sort()).toEqual(Object.keys(TOWERS).filter((k) => !TOWERS[k].gem).sort());
+  });
+  it('counts how deep a recipe goes', () => {
+    expect(['R1', 'silver', 'silverKnight', 'kohinoor'].map(tierOf)).toEqual([0, 1, 2, 4]);
   });
 });
 

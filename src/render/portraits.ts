@@ -14,16 +14,18 @@ class Studio {
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(PIXELS, PIXELS, false);
     this.renderer.toneMapping = THREE.NeutralToneMapping;
+    const sun = new THREE.DirectionalLight('#ffe9c2', 3);
+    sun.position.set(-2, 3, 3);
+    this.scene.add(sun, new THREE.HemisphereLight('#dcecff', '#8a7a58', 2.4));
   }
 
   shoot(kind: string): string {
-    const def = TOWERS[kind], { gem, shards } = buildTower(def), group = new THREE.Group();
-    gem.position.y = shards.position.y = 0;
-    group.add(gem, shards);
-    group.rotation.y = 0.35;
+    const def = TOWERS[kind], { root, gem } = buildTower(def), group = def.gem ? gem : root;
+    if (def.gem) group.position.y = 0;
+    group.rotation.y = def.gem ? 0.35 : -0.9;
     // Every icon is as large as its frame allows; the gem's size on the board tells its quality.
     const { center, radius } = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere());
-    this.camera.position.set(0, 0.55, 1).setLength((radius * (def.gem ? 0.72 : 0.8)) / Math.sin(THREE.MathUtils.degToRad(10))).add(center);
+    this.camera.position.set(0, 0.55, 1).setLength((radius * (def.gem ? 0.72 : 0.82)) / Math.sin(THREE.MathUtils.degToRad(10))).add(center);
     this.camera.lookAt(center);
     this.scene.add(group);
     this.renderer.render(this.scene, this.camera);

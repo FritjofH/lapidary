@@ -44,12 +44,14 @@ const SIDES: Record<GemType, number> = { B: 12, D: 16, E: 5, G: 8, P: 6, Q: 9, R
 /** How much rainbow plays inside. */
 const PLAY: Partial<Record<GemType, number>> = { D: 0.35, E: 0.75 };
 
-const materials = new Map<GemType, THREE.ShaderMaterial>();
-export function gemMaterial(type: GemType) {
-  let m = materials.get(type);
+const materials = new Map<string, THREE.ShaderMaterial>();
+/** The crystal look of a gem type, in its own colour or another. */
+export function gemMaterial(type: GemType, tint: string = GEM_COLORS[type]) {
+  const key = type + tint;
+  let m = materials.get(key);
   if (!m) {
-    const uniforms = { uColor: { value: new THREE.Color(GEM_COLORS[type]) }, uSun: { value: SUN }, uSides: { value: SIDES[type] }, uPlay: { value: PLAY[type] ?? 0 } };
-    materials.set(type, (m = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms })));
+    const uniforms = { uColor: { value: new THREE.Color(tint) }, uSun: { value: SUN }, uSides: { value: SIDES[type] }, uPlay: { value: PLAY[type] ?? 0 } };
+    materials.set(key, (m = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms })));
   }
   return m;
 }
