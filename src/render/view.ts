@@ -1,0 +1,258 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { MAX_MVP, SIZE, type Point } from '../data/balance';
+import { TOWERS, type Effect } from '../data/towers';
+import type { Game } from '../sim/game';
+import { inside, Track } from '../sim/grid';
+import { STONE, type Tower } from '../sim/state';
+import { buildBoard, MID, placeStone, stoneGeometry, toWorld } from './board';
+import { CreepView } from './creeps';
+import { Effects } from './effects';
+import { buildTower, type TowerModel } from './gemMeshes';
+import { GEM_COLORS } from './palette';
+import { Pool } from './pool';
+
+export interface Hover { x: number; y: number; ok: boolean; route: Point[] | null }
+
+const PATH = new THREE.Color('#d9b56a'), PATH_NEW = new THREE.Color('#7df0c8');
+const HOME = { target: [0, 0, 1], position: [0, 31, 25] } as const;
+
+function ringMesh(color: string, opacity: number) {
+  const mesh = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
+  mesh.visible = false;
+  return mesh;
+}
+const reach = (e: Effect) => ('radius' in e && e.k !== 'cleave' ? e.radius : 0);
+
+/** Draws a game. It reads the game and never changes it. */
+export class View {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly camera = new THREE.PerspectiveCamera(42, 1, 0.5, 200);
+  readonly controls: OrbitControls;
+  private readonly scene = new THREE.Scene();
+  private readonly composer: EffectComposer;
+  private readonly bloom: UnrealBloomPass;
+  private readonly creeps: CreepView;
+  private readonly effects: Effects;
+  private readonly stones: Pool;
+  private readonly arrows: Pool;
+  private readonly towers = new Map<number, TowerModel & { kind: string; halo: THREE.Mesh; born: number }>();
+  private readonly heights = new Map<number, number>();
+  private readonly dummy = new THREE.Object3D();
+  private readonly ghost: THREE.Mesh;
+  private readonly rangeRing = ringMesh('#fff1c9', 0.75);
+  private readonly auraRing = ringMesh('#7df0c8', 0.6);
+  private readonly hoard: THREE.Object3D;
+  private track: Track | null = null;
+  private trackSource: Point[] | null = null;
+  private stoneKey = '';
+  private time = 0;
+  private shake = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+    this.scene.background = new THREE.Color('#0d1512');
+    this.scene.fog = new THREE.Fog('#0d1512', 55, 110);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+    this.scene.environmentIntensity = 0.45;
+    this.addLights();
+
+    const board = buildBoard();
+    this.scene.add(board, this.rangeRing, this.auraRing);
+    this.hoard = board.getObjectByName('hoard')!;
+    this.stones = new Pool(stoneGeometry(), new THREE.MeshStandardMaterial({ color: '#cfc6b0', roughness: 0.95, flatShading: true }), SIZE * SIZE, this.scene, true);
+    this.stones.mesh.receiveShadow = true;
+    const arrow = new THREE.Shape([new THREE.Vector2(0.2, 0), new THREE.Vector2(-0.1, 0.13), new THREE.Vector2(-0.03, 0), new THREE.Vector2(-0.1, -0.13)]);
+    this.arrows = new Pool(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }), 900, this.scene);
+    this.ghost = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.06, 0.94), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, toneMapped: false }));
+    this.scene.add(this.ghost);
+    this.creeps = new CreepView(this.scene);
+    this.effects = new Effects(this.scene);
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.12, screenSpacePanning: false, minDistance: 7, maxDistance: 60, maxPolarAngle: 1.25, minPolarAngle: 0.05 });
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    this.resetCamera();
+
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(this.renderer, target);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.38, 0.5, 0.86);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.resize();
+    addEventListener('resize', () => this.resize());
+  }
+
+  private addLights() {
+    const sun = new THREE.DirectionalLight('#ffe2b0', 3);
+    sun.position.set(-16, 26, 10);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 70 });
+    sun.shadow.normalBias = 0.04;
+    this.scene.add(sun, new THREE.HemisphereLight('#a9cfe0', '#2c3a2a', 0.9));
+  }
+
+  resize() {
+    const w = innerWidth, h = innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
+  }
+
+  resetCamera() {
+    const back = Math.max(1, 1.25 / this.camera.aspect);
+    this.controls.target.set(...HOME.target);
+    this.camera.position.set(HOME.position[0], HOME.position[1] * back, HOME.position[2] * back);
+  }
+
+  pan(right: number, down: number, dt: number) {
+    const speed = this.camera.position.distanceTo(this.controls.target) * 0.9 * dt;
+    const ahead = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).setY(0).normalize();
+    const move = new THREE.Vector3(-ahead.z, 0, ahead.x).multiplyScalar(right * speed).addScaledVector(ahead, -down * speed);
+    this.controls.target.add(move);
+    this.camera.position.add(move);
+  }
+
+  /** The cell under a screen position. Gems are taller than the ground, so they are tested first. */
+  pick(clientX: number, clientY: number): Point | null {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, 1 - (clientY / innerHeight) * 2), this.camera);
+    const hit = ray.intersectObjects([...this.towers.values()].map((t) => t.root), true)[0];
+    const at = hit?.object.getWorldPosition(new THREE.Vector3()) ?? ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    if (!at) return null;
+    const x = Math.round(at.x + MID), y = Math.round(at.z + MID);
+    return inside(x, y) ? { x, y } : null;
+  }
+
+  toScreen(x: number, y: number) {
+    const p = toWorld(x, y, 0.1).project(this.camera);
+    return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
+  }
+
+  clear() {
+    for (const [id, model] of this.towers) this.removeTower(id, model.root);
+    this.stoneKey = '';
+  }
+
+  render(game: Game, dt: number, alpha: number, selected: number | null, hover: Hover | null) {
+    this.time += dt;
+    const combat = game.state.phase === 'wave' ? game.combat : null;
+    this.syncTowers(game.state.towers, dt);
+    this.syncStones(game.state.cells);
+    this.syncRings(game.state.towers.find((t) => t.id === selected));
+    this.drawPath(game.route, hover);
+    this.creeps.update(combat?.creeps ?? [], alpha, this.time, this.camera);
+    for (const e of game.combat?.events ?? []) {
+      this.effects.handle(e);
+      if (e.type === 'leak') this.shake = Math.min(0.5, this.shake + 0.12 + e.damage * 0.01);
+    }
+    this.effects.update(dt, combat?.shots ?? [], alpha, this.heights);
+    this.hoard.rotation.y = this.time;
+    this.controls.target.clamp(new THREE.Vector3(-MID, 0, -MID), new THREE.Vector3(MID, 0, MID));
+    this.controls.update();
+    this.drawShaken(dt);
+  }
+
+  private drawShaken(dt: number) {
+    const home = this.camera.position.clone();
+    if (this.shake > 0.005) this.camera.position.add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(this.shake));
+    this.shake *= Math.exp(-dt * 7);
+    this.composer.render();
+    this.camera.position.copy(home);
+  }
+
+  private removeTower(id: number, root: THREE.Object3D) {
+    this.scene.remove(root);
+    this.towers.delete(id);
+    this.heights.delete(id);
+  }
+
+  private addTower(t: Tower) {
+    const model = buildTower(TOWERS[t.kind]);
+    const color = GEM_COLORS[TOWERS[t.kind].colors[0]];
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.52, 32).rotateX(-Math.PI / 2).translate(0, 0.05, 0), new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide }));
+    model.root.add(halo);
+    model.root.position.copy(toWorld(t.x, t.y));
+    this.scene.add(model.root);
+    this.heights.set(t.id, model.height);
+    this.towers.set(t.id, { ...model, kind: t.kind, halo, born: this.time });
+    this.effects.burst(toWorld(t.x, t.y, model.height), new THREE.Color(color), 12, 2.5);
+  }
+
+  private syncTowers(towers: readonly Tower[], dt: number) {
+    const live = new Set(towers.map((t) => t.id));
+    for (const [id, model] of this.towers) if (!live.has(id)) this.removeTower(id, model.root);
+    for (const t of towers) {
+      const old = this.towers.get(t.id);
+      if (old && old.kind !== t.kind) this.removeTower(t.id, old.root);
+      if (!this.towers.has(t.id)) this.addTower(t);
+      const model = this.towers.get(t.id)!, age = Math.min(1, (this.time - model.born) * 3.5);
+      model.gem.rotation.y += dt * (t.fresh ? 1.6 : 0.5);
+      model.gem.position.y = model.height + Math.sin(this.time * 1.8 + t.id) * 0.04 + (1 - age) ** 2 * 1.4;
+      model.shards.rotation.y -= dt * 1.1;
+      model.halo.visible = t.fresh || t.mvp >= MAX_MVP;
+      model.halo.scale.setScalar(t.fresh ? 1.05 + Math.sin(this.time * 5) * 0.08 : 1.1);
+    }
+  }
+
+  private syncStones(cells: readonly number[]) {
+    const key = cells.reduce((s, c, i) => (c === STONE ? `${s},${i}` : s), '');
+    if (key === this.stoneKey) return;
+    this.stoneKey = key;
+    this.stones.begin();
+    cells.forEach((c, i) => {
+      if (c !== STONE) return;
+      placeStone(this.dummy, i % SIZE, Math.floor(i / SIZE));
+      this.stones.add(this.dummy.matrix);
+    });
+    this.stones.end();
+  }
+
+  private syncRings(tower: Tower | undefined) {
+    this.rangeRing.visible = this.auraRing.visible = false;
+    if (!tower) return;
+    const def = TOWERS[tower.kind], aura = Math.max(0, ...def.effects.map(reach));
+    for (const [ring, radius] of [[this.rangeRing, def.damage > 0 ? def.range : 0], [this.auraRing, aura]] as const) {
+      ring.visible = radius > 0;
+      ring.position.copy(toWorld(tower.x, tower.y, 0.07));
+      ring.scale.setScalar(Math.max(radius, 0.01));
+    }
+  }
+
+  private drawPath(route: Point[], hover: Hover | null) {
+    this.ghost.visible = hover !== null;
+    if (hover) {
+      this.ghost.position.copy(toWorld(hover.x, hover.y, 0.05));
+      (this.ghost.material as THREE.MeshBasicMaterial).color.set(hover.ok ? '#6dffc4' : '#ff4a3a');
+    }
+    const shown = hover?.route ?? route;
+    if (shown !== this.trackSource) { this.trackSource = shown; this.track = new Track(shown); }
+    const track = this.track!, color = hover?.route ? PATH_NEW : PATH;
+    this.arrows.begin();
+    for (let d = (this.time * 1.2) % 1; d < track.length; d += 1) {
+      const p = track.at(d);
+      this.dummy.position.copy(toWorld(p.x, p.y, 0.045));
+      this.dummy.rotation.set(0, Math.atan2(-p.dy, p.dx), 0);
+      this.dummy.scale.setScalar(0.8);
+      this.dummy.updateMatrix();
+      this.arrows.add(this.dummy.matrix, color);
+    }
+    this.arrows.end();
+  }
+}
