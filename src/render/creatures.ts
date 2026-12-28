@@ -11,6 +11,8 @@ interface Look {
   walk: string; death?: string;
   /** Length in cells, and walk cycles per cell so that feet do not slide. */
   length: number; stride: number;
+  /** Quarter turns from the model's own direction to the one it walks in, +x. Most are built facing +z. */
+  turns?: number;
   /** New colours by material name: the originals are too dark to read from above. */
   paint: Record<string, string>;
 }
@@ -19,9 +21,9 @@ const LOOKS: Record<CreepKind, Look> = {
   normal: { model: 'Spider', walk: 'Spider_Walk', death: 'Spider_Death', length: 1.15, stride: 0.9, paint: { Material: '#5a4436', 'Material.001': '#e0702e' } },
   swarm: { model: 'Rat', walk: 'Rat_Run', death: 'Rat_Death', length: 1.1, stride: 1, paint: { Grey: '#a08468', Pink: '#f0a58e' } },
   fast: { model: 'Snake_angry', walk: 'Snake_Walk', length: 1.05, stride: 0.6, paint: { DarkGreen: '#c98a1c', LightGreen: '#f4d873', Purple: '#5a2440' } },
-  armored: { model: 'Crab', walk: 'Walk', death: 'Death', length: 1.1, stride: 0.9, paint: { Main: '#5f7f9e', Main_Dark: '#3b4f66', White: '#f4efe0' } },
+  armored: { model: 'Crab', turns: 0, walk: 'Walk', death: 'Death', length: 1.1, stride: 0.9, paint: { Main: '#5f7f9e', Main_Dark: '#3b4f66', White: '#f4efe0' } },
   warded: { model: 'Frog', walk: 'Frog_Jump', death: 'Frog_Death', length: 1, stride: 0.7, paint: { Green: '#6a6ff0', Yellow: '#7df0ff', Red: '#c04ad0' } },
-  flying: { model: 'Wasp', walk: 'Wasp_Flying', death: 'Wasp_Death', length: 1, stride: 1.6, paint: { Black: '#3a2c26', Orange: '#e06a1c', Yellow: '#ffc832', LightBlue: '#d8f4ff' } },
+  flying: { model: 'Wasp', turns: 0, walk: 'Wasp_Flying', death: 'Wasp_Death', length: 1, stride: 1.6, paint: { Black: '#3a2c26', Orange: '#e06a1c', Yellow: '#ffc832', LightBlue: '#d8f4ff' } },
   boss: { model: 'Trex', walk: 'TRex_Walk', death: 'TRex_Death', length: 3.4, stride: 0.42, paint: { Green: '#7a3448', LightGreen: '#a8505a', LightYellow: '#e8b878', Black: '#1a1014', Red: '#ff5a3c' } },
 };
 
@@ -54,7 +56,7 @@ function posedMaterial(poses: Float32Array[]) {
   return material;
 }
 
-function painted(mesh: THREE.Mesh, paint: Look['paint']) {
+export function painted(mesh: THREE.Mesh, paint: Look['paint']) {
   const from = mesh.geometry, g = new THREE.BufferGeometry(), material = mesh.material as THREE.MeshStandardMaterial, count = from.getAttribute('position').count;
   const color = new THREE.Color(paint[material.name] ?? material.color), colors = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) color.toArray(colors, i * 3);
@@ -62,17 +64,18 @@ function painted(mesh: THREE.Mesh, paint: Look['paint']) {
   return g.setIndex(from.index ?? [...Array(count).keys()]);
 }
 
-/** Where every vertex is right now, turned to face +x. */
-function snapshot(meshes: THREE.Mesh[], count: number) {
+const UP = new THREE.Vector3(0, 1, 0);
+/** Turns a point of a creature's model so that +x is the way it walks. */
+export const faceAhead = (kind: CreepKind, v: THREE.Vector3) => v.applyAxisAngle(UP, (LOOKS[kind].turns ?? 1) * (Math.PI / 2));
+
+/** Where every vertex is right now, moved by `place`. */
+export function snapshot(meshes: THREE.Mesh[], place: (v: THREE.Vector3) => THREE.Vector3) {
+  const count = meshes.reduce((sum, m) => sum + m.geometry.getAttribute('position').count, 0);
   const out = new Float32Array(count * 3), v = new THREE.Vector3();
   let at = 0;
   for (const mesh of meshes)
-    for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++, at += 3) {
-      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
-      out[at] = v.z;
-      out[at + 1] = v.y;
-      out[at + 2] = -v.x;
-    }
+    for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++, at += 3)
+      place(mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld)).toArray(out, at);
   return out;
 }
 
@@ -94,7 +97,7 @@ function animated(kind: CreepKind): Creature | null {
   if (!root) return null;
   const meshes: THREE.Mesh[] = [];
   root.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
-  const geometry = mergeGeometries(meshes.map((m) => painted(m, look.paint))), count = geometry.getAttribute('position').count;
+  const geometry = mergeGeometries(meshes.map((m) => painted(m, look.paint)));
   const mixer = new THREE.AnimationMixer(root), poses: Float32Array[] = [];
   const record = (name: string, frames: number, loops: boolean) => {
     const clip = art.clip(look.model, name);
@@ -104,7 +107,7 @@ function animated(kind: CreepKind): Creature | null {
     for (let i = 0; i < frames; i++) {
       mixer.setTime((clip.duration * i * 0.999) / (loops ? frames : frames - 1));
       root.updateMatrixWorld(true);
-      poses.push(snapshot(meshes, count));
+      poses.push(snapshot(meshes, (v) => faceAhead(kind, v)));
     }
     return frames;
   };
