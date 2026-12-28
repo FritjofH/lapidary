@@ -1,15 +1,12 @@
 import * as THREE from 'three';
-import { SIZE, type Point } from '../data/balance';
-import { cellIndex } from '../sim/grid';
 import { art, type Part } from './assets';
-import { hash } from './noise';
 import { Pool } from './pool';
 
 const time = { value: 0 };
 export const blowWind = (seconds: number) => { time.value = seconds; };
 
 /** Bends the top of a plant in the wind. The root stays where it is. */
-function swaying(material: THREE.MeshStandardMaterial, amount: number) {
+function swaying(material: THREE.MeshLambertMaterial, amount: number) {
   const m = material.clone();
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
@@ -59,39 +56,4 @@ export class Props {
   begin() { for (const p of this.pools) p.begin(); }
   add(at: THREE.Matrix4) { for (const p of this.pools) p.add(at); }
   end() { for (const p of this.pools) p.end(); }
-}
-
-/** Grass and flowers on the free cells of the board. They give way to walls, gems and feet. */
-export class Turf {
-  readonly root = new THREE.Group();
-  private readonly kinds: Props[];
-  private readonly dummy = new THREE.Object3D();
-
-  constructor() {
-    const grass = { width: 0.5, sway: 0.12, tint: [0.8, 1.0, 0.6] as const }, max = SIZE * SIZE;
-    this.kinds = [
-      new Props('Grass_Common_Short', grass, max, this.root), new Props('Grass_Wispy_Short', grass, max, this.root), new Props('Clover_1', { width: 0.5, sway: 0.04 }, max, this.root),
-      new Props('Flower_3_Group', { width: 0.55, sway: 0.07 }, max, this.root), new Props('Flower_4_Group', { width: 0.55, sway: 0.07 }, max, this.root),
-    ];
-  }
-
-  sync(cells: readonly number[], route: readonly Point[]) {
-    const busy = new Set(route.map((p) => cellIndex(p.x, p.y)));
-    for (const k of this.kinds) k.begin();
-    for (let i = 0; i < cells.length; i++) if (cells[i] === 0 && !busy.has(i)) this.plant(i);
-    for (const k of this.kinds) k.end();
-  }
-
-  private plant(i: number) {
-    for (let n = 0; n < 2; n++) {
-      const luck = hash(i * 5.3 + n * 91), kind = luck < 0.3 ? 0 : luck < 0.55 ? 1 : luck < 0.6 ? 2 : luck < 0.615 ? 3 : luck < 0.63 ? 4 : -1;
-      if (kind < 0) continue;
-      const x = (i % SIZE) - (SIZE - 1) / 2, z = Math.floor(i / SIZE) - (SIZE - 1) / 2;
-      this.dummy.position.set(x + hash(i + n * 7.7) - 0.5, 0, z + hash(i * 1.9 + n * 3.1) - 0.5);
-      this.dummy.rotation.y = luck * 200;
-      this.dummy.scale.setScalar(0.55 + hash(i * 2.7 + n) * 0.5);
-      this.dummy.updateMatrix();
-      this.kinds[kind].add(this.dummy.matrix);
-    }
-  }
 }

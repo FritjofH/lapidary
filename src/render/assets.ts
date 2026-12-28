@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export interface Part { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }
+export interface Part { geometry: THREE.BufferGeometry; material: THREE.MeshLambertMaterial }
 export type GroundMap = 'grass' | 'dirt' | 'grass-normal' | 'dirt-normal';
 
 /** Packed files store numbers as small integers, which cannot be moved or scaled in place. */
@@ -16,16 +16,18 @@ function unpack(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   return g.setIndex(geometry.index);
 }
 
+/** The same look without shine, at a fraction of the cost per pixel. Leaves are cut out of their texture. */
+function matte({ name, map, color, transparent, alphaTest }: THREE.MeshStandardMaterial) {
+  const cutOut = map !== null && (transparent || alphaTest > 0);
+  return new THREE.MeshLambertMaterial({ name, map, color, alphaTest: cutOut ? 0.4 : 0, side: cutOut || name === 'Grass' ? THREE.DoubleSide : THREE.FrontSide });
+}
+
 function staticParts(root: THREE.Object3D): Part[] {
   const parts: Part[] = [];
   root.updateWorldMatrix(true, true);
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
-    const material = o.material as THREE.MeshStandardMaterial;
-    // The kit keeps wind weights in the vertex colours; they are not meant to be seen.
-    material.vertexColors = false;
-    if (material.map && (material.transparent || material.alphaTest > 0)) Object.assign(material, { transparent: false, alphaTest: 0.4, depthWrite: true });
-    parts.push({ geometry: unpack(o.geometry).applyMatrix4(o.matrixWorld), material });
+    parts.push({ geometry: unpack(o.geometry).applyMatrix4(o.matrixWorld), material: matte(o.material as THREE.MeshStandardMaterial) });
   });
   return parts;
 }

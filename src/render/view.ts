@@ -1,10 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { MAX_MVP, type Point } from '../data/balance';
 import { TOWERS, type Effect } from '../data/towers';
 import type { Game } from '../sim/game';
@@ -16,7 +12,6 @@ import { buildBoard, MID, toWorld } from './board';
 import { CreepView } from './creeps';
 import { Effects } from './effects';
 import { buildTower, type TowerModel } from './gemMeshes';
-import { Turf } from './foliage';
 import { Ground } from './ground';
 import { GEM_COLORS } from './palette';
 import { Pool } from './pool';
@@ -42,8 +37,6 @@ export class View {
   readonly camera = new THREE.PerspectiveCamera(42, 1, 0.5, 200);
   readonly controls: OrbitControls;
   private readonly scene = new THREE.Scene();
-  private readonly composer: EffectComposer;
-  private readonly bloom: UnrealBloomPass;
   private readonly creeps: CreepView;
   private readonly effects: Effects;
   private readonly stones: StoneView;
@@ -59,21 +52,22 @@ export class View {
   private readonly sun = new THREE.DirectionalLight('#ffe9c2', 2.9);
   private readonly scenery = buildScenery();
   private readonly ground = new Ground();
-  private readonly turf = new Turf();
   private drawnCells: string | null = null;
   private drawnRoute: Point[] | null = null;
   private quality: Settings['quality'] | null = null;
   private showPath = true;
   private canShake = true;
   private sharper = 1;
+  private shadowsUntil = 0.5;
   private time = 0;
   private shake = 0;
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.scene.background = new THREE.Color(HAZE);
@@ -84,7 +78,7 @@ export class View {
     this.addLights();
 
     const board = buildBoard();
-    this.scene.add(board, this.ground.mesh, this.turf.root, this.scenery.root, this.rangeRing, this.auraRing);
+    this.scene.add(board, this.ground.mesh, this.scenery.root, this.rangeRing, this.auraRing);
     this.hoard = board.getObjectByName('hoard')!;
     this.stones = new StoneView(this.scene);
     const arrow = new THREE.Shape([new THREE.Vector2(0.2, 0), new THREE.Vector2(-0.1, 0.13), new THREE.Vector2(-0.03, 0), new THREE.Vector2(-0.1, -0.13)]);
@@ -100,12 +94,6 @@ export class View {
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
     this.resetCamera();
 
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(this.renderer, target);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.45, 1.05);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -117,15 +105,13 @@ export class View {
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 28, bottom: -28, near: 1, far: 90 });
     sun.shadow.normalBias = 0.04;
-    this.scene.add(sun, new THREE.HemisphereLight('#bcdcff', '#6f7f3c', 1.3));
+    this.scene.add(sun, new THREE.HemisphereLight('#bcdcff', '#6f7f3c', 2.1));
   }
 
   apply(s: Settings) {
     this.showPath = s.showPath;
     this.canShake = s.screenShake;
-    this.bloom.enabled = s.quality !== 'low';
     this.sun.castShadow = s.quality !== 'low';
-    this.turf.root.visible = s.quality !== 'low';
     if (s.quality !== this.quality) this.setRatio(Math.min(devicePixelRatio, { low: 1, medium: 1.5, high: 2 }[s.quality]));
     this.quality = s.quality;
   }
@@ -158,11 +144,6 @@ export class View {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(this.renderer.getPixelRatio());
-    this.composer.setSize(w, h);
-    // Bloom is a blur, so half the resolution looks the same.
-    const ratio = this.renderer.getPixelRatio() / 2;
-    this.bloom.setSize(w * ratio, h * ratio);
   }
 
   resetCamera() {
@@ -240,20 +221,26 @@ export class View {
     if (key !== this.drawnCells || route !== this.drawnRoute) {
       this.drawnCells = key;
       this.drawnRoute = route;
+      this.shadowsUntil = this.time + 0.5;
       this.stones.sync(cells);
       this.ground.setCells(cells);
       this.ground.setRoute(route);
-      this.turf.sync(cells, route);
     }
     this.ground.setCursor(hover && phase === 'place' ? toWorld(hover.x, hover.y) : null, dt);
     this.ground.update(dt);
+  }
+
+  /** Only buildings cast real shadows, so they are redrawn for a moment after something was built and then kept. */
+  private drawShadows() {
+    this.renderer.shadowMap.needsUpdate = this.time < this.shadowsUntil;
   }
 
   private drawShaken(dt: number) {
     const home = this.camera.position.clone();
     if (this.shake > 0.005) this.camera.position.add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(this.shake));
     this.shake *= Math.exp(-dt * 7);
-    this.composer.render();
+    this.drawShadows();
+    this.renderer.render(this.scene, this.camera);
     this.camera.position.copy(home);
   }
 

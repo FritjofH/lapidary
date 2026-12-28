@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SIZE, type Point } from '../data/balance';
 import { art } from './assets';
+import { NOISE_PERIOD, noisePixels } from './noise';
 import { dirtMask, MASK_SIZE, shadeMask } from './dirt';
 
 const HALF = SIZE / 2, WORLD = 200;
@@ -18,11 +19,8 @@ const PARS = /* glsl */ `
 varying vec3 vGround;
 uniform sampler2D uMask, uGrass, uDirt, uGrassN, uDirtN;
 uniform vec3 uSun, uMid, uDeep, uDry, uClay, uEarth, uCursor;
-float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise2(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
-}
+uniform sampler2D uNoise;
+float noise2(vec2 p) { return texture2D(uNoise, p / ${NOISE_PERIOD.toFixed(1)}).r; }
 float gDirt;`;
 
 /** Broad strokes of colour first, then the photo's light and dark on top: that is what reads as painted. */
@@ -72,6 +70,8 @@ export class Ground {
     this.mask.magFilter = this.mask.minFilter = THREE.LinearFilter;
     this.mesh = new THREE.Mesh(this.geometry(), this.material());
     this.mesh.receiveShadow = true;
+    // Drawn after what stands on it, so hidden ground costs nothing.
+    this.mesh.renderOrder = 1;
   }
 
   private geometry() {
@@ -84,12 +84,15 @@ export class Ground {
   private material() {
     const grey = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1), map = (name: Parameters<typeof art.map>[0]) => ({ value: art.map(name) ?? grey });
     grey.needsUpdate = true;
+    const noise = new THREE.DataTexture(noisePixels(), 256, 256, THREE.RedFormat);
+    Object.assign(noise, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, needsUpdate: true });
     const uniforms = {
+      uNoise: { value: noise },
       uMask: { value: this.mask }, uGrass: map('grass'), uDirt: map('dirt'), uGrassN: map('grass-normal'), uDirtN: map('dirt-normal'), uCursor: { value: this.cursor },
-      uSun: { value: linear('#93ab4a') }, uMid: { value: linear('#5f8a3c') }, uDeep: { value: linear('#3d6b38') }, uDry: { value: linear('#b3a35c') },
+      uSun: { value: linear('#8f9f52') }, uMid: { value: linear('#5f8043') }, uDeep: { value: linear('#42663d') }, uDry: { value: linear('#b3a35c') },
       uClay: { value: linear('#c09a6c') }, uEarth: { value: linear('#86653f') },
     };
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+    const material = new THREE.MeshLambertMaterial();
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGround;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;');

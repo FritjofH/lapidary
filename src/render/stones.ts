@@ -10,7 +10,7 @@ const ROCKS = ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3', 'Rock_Medium_4
 
 function plainRock(): Part[] {
   const geometry = new THREE.IcosahedronGeometry(0.52, 1).scale(1, 0.8, 1).translate(0, 0.28, 0);
-  return [{ geometry, material: new THREE.MeshStandardMaterial({ color: '#9c9482', roughness: 0.95, flatShading: true }) }];
+  return [{ geometry, material: new THREE.MeshLambertMaterial({ color: '#9c9482', flatShading: true }) }];
 }
 
 function rocks(): Part[][] {

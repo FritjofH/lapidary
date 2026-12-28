@@ -22,12 +22,12 @@ function numeral(text: string): THREE.Mesh {
   g.fillText(text, 64, 68);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.44, 32).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.6 }));
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.44, 32).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map, transparent: true }));
   mesh.position.y = 0.15;
   return mesh;
 }
 
-const plain = new THREE.MeshStandardMaterial({ color: '#a59f8f', roughness: 0.95, flatShading: true });
+const plain = new THREE.MeshLambertMaterial({ color: '#a59f8f', flatShading: true });
 
 /** A model, or a plain block of about its size when it did not load. */
 function model(name: string, width: number, height: number): THREE.Group {
@@ -65,12 +65,10 @@ function burrow() {
 function vault() {
   const group = new THREE.Group(), temple = model('Temple_SecondAge_Level3', 2.6, 2);
   const top = new THREE.Box3().setFromObject(temple).max.y;
-  const hoard = new THREE.Mesh(new THREE.OctahedronGeometry(0.42), new THREE.MeshStandardMaterial({ color: '#ffd68a', emissive: '#ffb040', emissiveIntensity: 0.7 }));
+  const hoard = new THREE.Mesh(new THREE.OctahedronGeometry(0.42), new THREE.MeshLambertMaterial({ color: '#ffd68a', emissive: '#ffb040', emissiveIntensity: 0.6 }));
   hoard.position.y = top + 0.6;
   hoard.name = 'hoard';
-  const light = new THREE.PointLight('#ffc566', 3, 6);
-  light.position.set(0, 1.2, 1.6);
-  group.add(temple, hoard, light);
+  group.add(temple, hoard);
   return group;
 }
 

@@ -10,23 +10,23 @@ interface Growth { name: string; style: PropStyle; count: number; near: number; 
 
 /** `near` and `far` are distances from the board's edge. Tall things stay off the camera's side unless `front` is set. */
 const GROWTH: Growth[] = [
-  { name: 'CommonTree_1', style: { width: 5, sway: 0.006, shadows: true, tint: [1.3, 1.7, 1.4] }, count: 34, near: 3, far: 40, size: [0.8, 1.35] },
-  { name: 'CommonTree_2', style: { width: 5, sway: 0.006, shadows: true, tint: [1.05, 1.5, 1.5] }, count: 34, near: 3, far: 40, size: [0.8, 1.35] },
-  { name: 'CommonTree_3', style: { width: 4.6, sway: 0.006, shadows: true, tint: [1.7, 1.75, 1.1] }, count: 34, near: 3, far: 40, size: [0.8, 1.3] },
-  { name: 'CherryBlossom_1', style: { width: 7, sway: 0.004, shadows: true, tint: [1.55, 1.5, 0.95] }, count: 5, near: 4, far: 13, size: [0.75, 1] },
-  { name: 'CherryBlossom_2', style: { width: 7, sway: 0.004, shadows: true, tint: [1.55, 1.5, 0.95] }, count: 5, near: 4, far: 13, size: [0.75, 1] },
+  { name: 'CommonTree_1', style: { width: 5, sway: 0.006, shadows: true, tint: [1.3, 1.7, 1.4] }, count: 26, near: 3, far: 30, size: [0.8, 1.35] },
+  { name: 'CommonTree_2', style: { width: 5, sway: 0.006, shadows: true, tint: [1.05, 1.5, 1.5] }, count: 26, near: 3, far: 30, size: [0.8, 1.35] },
+  { name: 'CommonTree_3', style: { width: 4.6, sway: 0.006, shadows: true, tint: [1.7, 1.75, 1.1] }, count: 30, near: 3, far: 30, size: [0.8, 1.3] },
+  { name: 'CherryBlossom_1', style: { width: 7, sway: 0.004, shadows: true, tint: [1.55, 1.5, 0.95] }, count: 3, near: 4, far: 13, size: [0.75, 1] },
+  { name: 'CherryBlossom_2', style: { width: 7, sway: 0.004, shadows: true, tint: [1.55, 1.5, 0.95] }, count: 3, near: 4, far: 13, size: [0.75, 1] },
   { name: 'Bush_Common', style: { width: 1.9, sway: 0.02, shadows: true, tint: [0.95, 2, 1.6] }, count: 14, near: 1.4, far: 22, size: [0.6, 1.2], front: true },
-  { name: 'Bush_Large_Flowers', style: { width: 2.6, sway: 0.02, shadows: true }, count: 30, near: 1.8, far: 20, size: [0.6, 1.1], front: true },
+  { name: 'Bush_Large_Flowers', style: { width: 2.6, sway: 0.02, shadows: true }, count: 22, near: 1.8, far: 20, size: [0.6, 1.1], front: true },
   { name: 'Rock_Big_1', style: { width: 4, shadows: true }, count: 9, near: 3, far: 26, size: [0.6, 1.5] },
   { name: 'Rock_Big_2', style: { width: 4, shadows: true }, count: 9, near: 3, far: 26, size: [0.6, 1.5] },
   { name: 'Rock_Medium_3', style: { width: 1.6, shadows: true }, count: 34, near: 0.9, far: 16, size: [0.4, 1.3], front: true },
-  { name: 'Fern_1', style: { width: 1.3, sway: 0.04 }, count: 70, near: 1, far: 18, size: [0.6, 1.2], front: true },
+  { name: 'Fern_1', style: { width: 1.3, sway: 0.04 }, count: 24, near: 1, far: 18, size: [0.6, 1.2], front: true },
   { name: 'Mushroom_RedCap', style: { width: 0.7 }, count: 16, near: 0.9, far: 9, size: [0.6, 1.3], front: true },
-  { name: 'Flower_1_Group', style: { width: 0.9, sway: 0.05 }, count: 90, near: 0.8, far: 14, size: [0.6, 1.2], front: true },
-  { name: 'Flower_2_Group', style: { width: 0.9, sway: 0.05 }, count: 90, near: 0.8, far: 14, size: [0.6, 1.2], front: true },
-  { name: 'Flower_4_Group', style: { width: 0.9, sway: 0.05 }, count: 90, near: 0.8, far: 14, size: [0.6, 1.2], front: true },
-  { name: 'Grass_Common_Tall', style: { width: 0.9, sway: 0.1, tint: [1.05, 1.25, 0.75] }, count: 900, near: 0.7, far: 24, size: [0.6, 1.2], front: true },
-  { name: 'Grass_Wispy_Tall', style: { width: 0.9, sway: 0.1, tint: [1.05, 1.25, 0.75] }, count: 400, near: 0.7, far: 20, size: [0.6, 1.2], front: true },
+  { name: 'Flower_1_Group', style: { width: 0.9, sway: 0.05 }, count: 20, near: 0.8, far: 14, size: [0.6, 1.2], front: true },
+  { name: 'Flower_2_Group', style: { width: 0.9, sway: 0.05 }, count: 20, near: 0.8, far: 14, size: [0.6, 1.2], front: true },
+  { name: 'Flower_4_Group', style: { width: 0.9, sway: 0.05 }, count: 20, near: 0.8, far: 14, size: [0.6, 1.2], front: true },
+  { name: 'Grass_Common_Tall', style: { width: 0.9, sway: 0.1, tint: [1.05, 1.25, 0.75] }, count: 160, near: 0.7, far: 24, size: [0.6, 1.2], front: true },
+  { name: 'Grass_Wispy_Tall', style: { width: 0.9, sway: 0.1, tint: [1.05, 1.25, 0.75] }, count: 60, near: 0.7, far: 20, size: [0.6, 1.2], front: true },
 ];
 
 /** A spot round the board: `out` cells from its edge, at `turn` (0 to 1) of the way round. */

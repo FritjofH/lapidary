@@ -11,23 +11,35 @@ const BAR_BACK = new THREE.Color('#10120f'), GOOD = new THREE.Color('#8fe05a'), 
 
 const tint = (c: Creep) => (c.stun > 0 ? STUNNED : c.poison.left > 0 ? POISONED : c.slow.left > 0 || c.curse.slow > 0 ? SLOWED : PLAIN);
 
+/** A round soft shadow. Moving things use it so that the real shadows can stand still. */
+function softShade() {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    vertexShader: 'varying vec2 vAt; void main() { vAt = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec2 vAt; void main() { gl_FragColor = vec4(0.04, 0.07, 0.02, 0.5 * smoothstep(1.0, 0.2, length(vAt))); }',
+  });
+}
+
 export class CreepView {
   private readonly bodies = new Map<CreepKind, Pool>();
   private readonly wings: Pool;
   private readonly bars: Pool;
+  private readonly shades: Pool;
   private readonly dummy = new THREE.Object3D();
   private readonly turn = new Map<number, number>();
 
   constructor(scene: THREE.Scene) {
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, flatShading: true });
-    for (const kind of KINDS) this.bodies.set(kind, new Pool(creepGeometry(kind), material, 24, scene, true));
-    this.wings = new Pool(wingGeometry(), new THREE.MeshStandardMaterial({ color: '#efe3c4', side: THREE.DoubleSide, roughness: 0.8, emissive: '#5a4a2a', emissiveIntensity: 0.4 }), 48, scene, true);
+    for (const kind of KINDS) this.bodies.set(kind, new Pool(creepGeometry(kind), material, 24, scene));
+    this.wings = new Pool(wingGeometry(), new THREE.MeshStandardMaterial({ color: '#efe3c4', side: THREE.DoubleSide, roughness: 0.8, emissive: '#5a4a2a', emissiveIntensity: 0.4 }), 48, scene);
+    this.shades = new Pool(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), softShade(), 24, scene);
+    this.shades.mesh.renderOrder = 2;
     this.bars = new Pool(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ depthTest: false, toneMapped: false }), 60, scene);
     this.bars.mesh.renderOrder = 5;
   }
 
   update(creeps: readonly Creep[], alpha: number, time: number, camera: THREE.Camera) {
-    const pools = [...this.bodies.values(), this.wings, this.bars];
+    const pools = [...this.bodies.values(), this.wings, this.bars, this.shades];
     for (const p of pools) p.begin();
     for (const c of creeps) this.draw(c, alpha, time, camera);
     for (const p of pools) p.end();
@@ -45,12 +57,17 @@ export class CreepView {
     d.scale.setScalar(1.15);
     d.updateMatrix();
     this.bodies.get(c.kind)!.add(d.matrix, tint(c));
-    if (c.air) this.flap(time * 14 + c.id);
+    d.position.set(at.x, 0.05, at.z);
+    d.scale.setScalar(c.kind === 'boss' ? 2.6 : 1);
+    const body = d.matrix.clone();
+    d.updateMatrix();
+    this.shades.add(d.matrix);
+    if (c.air) this.flap(body, time * 14 + c.id);
     this.bar(c, at, camera);
   }
 
-  private flap(phase: number) {
-    const body = this.dummy.matrix.clone(), lift = Math.sin(phase) * 0.8;
+  private flap(body: THREE.Matrix4, phase: number) {
+    const lift = Math.sin(phase) * 0.8;
     for (const side of [1, -1]) {
       const wing = new THREE.Matrix4().makeRotationX(-lift * side).scale(new THREE.Vector3(1, 1, side));
       this.wings.add(wing.premultiply(body));
