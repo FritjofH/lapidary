@@ -78,7 +78,7 @@ export class Hud {
             h('div', {}, this.gold, h('small', {}, 'Gold')), h('div', { title: 'Length of the walk through your maze' }, this.path, h('small', {}, 'Path'))),
           this.odds),
         h('div', { class: 'group' },
-          h('button', { title: 'Recipe book (B)', onclick: () => on.toggleBook() }, 'Recipes'), this.speed, this.pause,
+          h('button', { title: 'Recipe book (B)', onclick: () => on.toggleBook() }, 'Recipes ', h('kbd', {}, 'B')), this.speed, this.pause,
           h('button', { class: 'icon', title: 'Menu (Esc)', 'aria-label': 'Menu', onclick: () => on.menu() }, '☰'))),
       this.info, this.dock);
   }
@@ -128,7 +128,7 @@ export class Hud {
     const cost = levelCost(s), row = ODDS[s.level - 1];
     this.odds.replaceChildren(
       h('span', { class: 'bars', 'aria-hidden': 'true' }, ...row.map((p) => h('i', { style: `height:${Math.max(3, p)}%` }))),
-      h('span', {}, `Odds ${s.level}`, h('small', {}, cost === null ? 'Best odds' : `Upgrade for ${cost} gold`)));
+      h('span', {}, `Odds ${s.level} `, cost !== null && h('kbd', {}, 'U'), h('small', {}, cost === null ? 'Best odds' : `Upgrade for ${cost} gold`)));
     this.odds.classList.toggle('ready', cost !== null && s.gold >= cost);
     const names = ['Chipped', 'Flawed', 'Normal', 'Flawless', 'Perfect'];
     const list = (r: readonly number[]) => r.map((p, i) => (p ? `${names[i]} ${p}%` : '')).filter(Boolean).join(', ');
@@ -162,23 +162,23 @@ export class Hud {
       h('div', { class: 'top' }, icon(t.kind, 34), h('span', {}, TOWERS[t.kind].name, ' ', h('kbd', {}, String(index + 1)))),
       h('p', {}, describeTower(t.kind)[0] ?? 'Plain, heavy damage'),
       want && h('p', { class: 'want' }, want),
-      ...this.choices(s, t).map((c) => h('button', { class: c.special && 'special', onclick: stop(() => this.on.send(c.command)) }, c.kind && icon(c.kind, 20), c.label)));
+      ...this.choices(s, t).map((c) => h('button', { class: c.special && 'special', onclick: stop(() => this.on.send(c.command)) }, c.kind && icon(c.kind, 20), h('span', {}, c.label), on && c.key && h('kbd', {}, c.key))));
   }
 
   /** What the player can do with a gem of this round, or with a kept gem that completes a recipe. */
-  private choices(s: GameState, t: Tower): { label: string; command: Command; kind?: string; special?: boolean }[] {
-    const list: { label: string; command: Command; kind?: string; special?: boolean }[] = [];
+  private choices(s: GameState, t: Tower): { label: string; command: Command; kind?: string; special?: boolean; key?: string }[] {
+    const list: { label: string; command: Command; kind?: string; special?: boolean; key?: string }[] = [];
     if (t.fresh && s.phase === 'choose') {
-      list.push({ label: 'Keep', command: { type: 'keep', id: t.id } });
+      list.push({ label: 'Keep', key: 'K', command: { type: 'keep', id: t.id } });
       for (const count of [2, 4] as const) {
         const kind = mergeResult(s, t, count);
-        if (kind) list.push({ label: `Merge ${count}: ${TOWERS[kind].name}`, kind, command: { type: 'merge', id: t.id, count } });
+        if (kind) list.push({ label: `Merge ${count}: ${TOWERS[kind].name}`, kind, key: 'G', command: { type: 'merge', id: t.id, count } });
       }
     }
     if (isBuilding(s) && (!t.fresh || s.phase === 'choose'))
       for (const recipe of recipesFor(s, t.id)) {
         const kind = RECIPES[recipe].out;
-        list.push({ label: `Make ${TOWERS[kind].name}`, kind, special: true, command: { type: 'combine', id: t.id, recipe } });
+        list.push({ label: `Make ${TOWERS[kind].name}`, kind, special: true, key: 'C', command: { type: 'combine', id: t.id, recipe } });
       }
     return list;
   }
@@ -186,6 +186,7 @@ export class Hud {
   private drawInfo({ game, selected, stone }: HudModel) {
     const s = game.state, t = s.towers.find((o) => o.id === selected);
     this.info.hidden = !t && !(stone && s.cells[cellIndex(stone.x, stone.y)] === STONE && isBuilding(s));
+    this.info.classList.toggle('fresh', t?.fresh ?? false);
     if (t) this.drawTower(s, t);
     else if (stone) this.info.replaceChildren(
       h('div', { class: 'head' }, h('h3', {}, 'Stone')), h('p', {}, 'It blocks the path. Remove it to open the way or to build here.'),
@@ -200,7 +201,7 @@ export class Hud {
       h('ul', {}, ...describeTower(t.kind).map((line) => h('li', {}, line))),
       ...(t.fresh ? [] : [recordList(t)]),
       h('div', { class: 'actions' },
-        ...this.choices(s, t).map((c) => h('button', { class: c.special && 'special', onclick: () => this.on.send(c.command) }, c.kind && icon(c.kind, 22), c.label)),
+        ...this.choices(s, t).map((c) => h('button', { class: c.special && 'special', onclick: () => this.on.send(c.command) }, c.kind && icon(c.kind, 22), h('span', {}, c.label), c.key && h('kbd', {}, c.key))),
         h('button', { onclick: () => this.on.showUsing(t.kind) }, 'Recipes with this')));
   }
 }

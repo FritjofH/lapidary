@@ -1,3 +1,4 @@
+import { actionFor, PAN_CODES, repeats, type KeyAction } from './keys';
 import { pageIsOpen } from './ui/dom';
 
 export interface Position { x: number; y: number }
@@ -5,19 +6,21 @@ interface InputHandlers {
   /** False on the title screen, where the board does not react. */
   active: () => boolean;
   tap: (at: Position) => void;
-  /** Returns whether the key did something. */
-  key: (code: string) => boolean;
+  action: (action: KeyAction) => void;
+  /** Keys 1–5, counted from 0. */
+  slot: (index: number) => void;
   gesture: () => void;
 }
 
-const PAN: Record<string, readonly [number, number]> = {
-  KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
-};
 /** A press that moves further than this is a camera drag. */
 const TAP_SLOP = 7;
 
-const hasModifier = (e: KeyboardEvent) => e.ctrlKey || e.metaKey || e.altKey;
-const isTyping = (e: KeyboardEvent) => e.target instanceof HTMLInputElement;
+/** Keys that belong to the browser, a text field, or a button that has focus. */
+const NOT_OURS: ((e: KeyboardEvent) => boolean)[] = [
+  (e) => e.ctrlKey, (e) => e.metaKey, (e) => e.altKey,
+  (e) => e.target instanceof HTMLInputElement,
+  (e) => e.key === 'Enter' && e.target instanceof HTMLButtonElement,
+];
 
 export class Input {
   /** Where the mouse is over the board; null for touch. */
@@ -40,21 +43,31 @@ export class Input {
 
   /** Calls `pan` for every direction key that is held. */
   forEachPan(pan: (right: number, down: number) => void) {
-    for (const code of this.held) pan(...PAN[code]);
+    for (const code of this.held) pan(...PAN_CODES[code]);
   }
 
   private release(at: Position) {
     const from = this.press;
     this.press = null;
-    if (from && this.on.active() && Math.hypot(at.x - from.x, at.y - from.y) < TAP_SLOP) this.on.tap(at);
+    if (!from || !this.on.active()) return;
+    if (Math.hypot(at.x - from.x, at.y - from.y) < TAP_SLOP) this.on.tap(at);
   }
 
   private keyDown(e: KeyboardEvent) {
-    const ours = this.on.active() && !pageIsOpen();
-    if (!ours || hasModifier(e) || isTyping(e)) return;
-    if (e.code in PAN) this.held.add(e.code);
-    else if (e.repeat || !this.on.key(e.code)) return;
-    e.preventDefault();
+    if (pageIsOpen() || !this.on.active()) return;
+    if (NOT_OURS.some((rule) => rule(e))) return;
+    if (this.handle(e)) e.preventDefault();
+  }
+
+  /** Returns whether the key means something here. */
+  private handle(e: KeyboardEvent): boolean {
+    if (e.code in PAN_CODES) { this.held.add(e.code); return true; }
+    const slot = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+    if (slot) { this.on.slot(+slot[1] - 1); return true; }
+    const action = actionFor(e.code, e.key);
+    if (!action) return false;
+    if (!e.repeat || repeats(action)) this.on.action(action);
+    return true;
   }
 }
 

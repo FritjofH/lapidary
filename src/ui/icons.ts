@@ -1,4 +1,4 @@
-import { GEM_TYPES, TOWERS, type GemType } from '../data/towers';
+import { TOWERS, type GemType } from '../data/towers';
 import { GEM_COLORS } from '../render/palette';
 
 /** Outline and facet lines per cut, on a 32 × 32 grid. They match the 3D shapes. */
@@ -13,9 +13,10 @@ const SHAPES: Record<GemType, [outline: string, facets: string]> = {
   Y: ['M16 2l10 14-10 14L6 16z', 'M6 16h20M16 2l-4 14 4 14 4-14z'],
 };
 
+let nextId = 0;
 function gemSvg(type: GemType, size: number, second?: GemType, title = '') {
   const [outline, facets] = SHAPES[type], color = GEM_COLORS[type];
-  const id = `g${type}${second ?? ''}`;
+  const id = `gem-${nextId++}`;
   const fill = second
     ? `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset=".35" stop-color="${color}"/><stop offset=".75" stop-color="${GEM_COLORS[second]}"/></linearGradient></defs>`
     : '';
@@ -27,4 +28,3 @@ export function towerIcon(kind: string, size = 32): string {
   const def = TOWERS[kind], [main, second] = def.colors;
   return gemSvg(main, size, second);
 }
-export { GEM_TYPES };

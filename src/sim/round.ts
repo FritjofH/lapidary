@@ -9,7 +9,7 @@ export type Outcome = string | null;
 
 const BUILD_ERRORS = {
   outside: 'That is off the map.',
-  reserved: 'The path needs that spot.',
+  reserved: 'Keep the entrance, checkpoints and vault clear.',
   occupied: 'Something already stands there.',
   blocks: 'That would seal the path.',
 };

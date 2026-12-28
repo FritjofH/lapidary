@@ -34,10 +34,11 @@ const materials = new Map<GemType, THREE.MeshPhysicalMaterial>();
 function gemMaterial(type: GemType) {
   let m = materials.get(type);
   if (m) return m;
-  const color = new THREE.Color(GEM_COLORS[type]);
+  // Deeper than the icon colour: light and reflections add the brightness back.
+  const color = new THREE.Color(GEM_COLORS[type]).multiplyScalar(type === 'D' ? 0.55 : 0.7);
   m = new THREE.MeshPhysicalMaterial({
-    color, emissive: color, emissiveIntensity: type === 'D' ? 0.18 : 0.6, roughness: 0.08, metalness: 0.05,
-    clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.7, iridescence: type === 'E' ? 1 : 0, iridescenceIOR: 1.9,
+    color, emissive: color, emissiveIntensity: type === 'D' ? 0.12 : 0.45, roughness: 0.12, metalness: 0.05,
+    clearcoat: 0.6, clearcoatRoughness: 0.05, envMapIntensity: 1.1, iridescence: type === 'E' ? 1 : 0, iridescenceIOR: 1.9,
   });
   materials.set(type, m);
   return m;

@@ -17,6 +17,8 @@
 .odds.ready small { color: var(--brass); }
 
 .dock { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 24px); }
+body:has(.book:not([hidden])) .dock { left: calc(50% + 196px); max-width: calc(100vw - 416px); }
+.actions kbd { margin-left: auto; }
 .prompt { padding: 10px 16px; display: flex; align-items: center; gap: 14px; }
 .prompt b { font: 400 19px/1.2 var(--display); }
 .prompt small { display: block; color: var(--dim); font-size: 13px; }
@@ -56,11 +58,20 @@ button.special { border-color: var(--brass); color: var(--brass); }
 .title nav .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 @media (max-width: 1000px) { .stats .wave small, .odds small { display: none; } .stats .wave { min-width: 0; } .stats > div { padding: 5px 10px; } }
+@media (pointer: coarse) { kbd { display: none; } }
 @media (max-width: 720px) {
   :root { --hud-top: 116px; }
-  .hud { flex-wrap: wrap; gap: 6px; padding: 8px; }
+  .hud, .hud .group:first-child { flex-wrap: wrap; gap: 6px; }
+  .hud { padding: 8px; justify-content: flex-start; }
+  .hud .group { display: contents; }
+  .odds { min-height: 40px; padding: 3px 10px; }
+  /* The cards already say it all, and the board needs the room. */
+  .info.fresh { display: none; }
   .info { left: 8px; right: 8px; width: auto; max-height: 34dvh; padding: 10px; }
   .card { width: 142px; }
-  .prompt { padding: 8px 12px; gap: 10px; }
+  body:has(.book:not([hidden])) .dock { left: calc(50% + 196px); max-width: calc(100vw - 416px); }
+.actions kbd { margin-left: auto; }
+.prompt { padding: 8px 12px; gap: 10px; }
   .dock { bottom: 8px; }
+  body:has(.book:not([hidden])) .dock { left: 50%; max-width: calc(100vw - 16px); }
 }

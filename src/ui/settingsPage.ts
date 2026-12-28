@@ -1,3 +1,4 @@
+import { keyRows } from '../keys';
 import { audio } from '../audio';
 import { changeSettings, onSettings, settings, type Settings } from '../settings';
 import { h, openPage } from './dom';
@@ -9,21 +10,6 @@ type KeysOf<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[ke
 interface Control { element: HTMLElement; sync: () => void }
 
 const QUALITIES: [Settings['quality'], string][] = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
-const KEYS: [string[], string][] = [
-  [['Click'], 'Place a gem or select a tower'],
-  [['Drag'], 'Move the view'],
-  [['Right-drag'], 'Turn the view'],
-  [['Wheel'], 'Zoom'],
-  [['W', 'A', 'S', 'D'], 'Move the view (or arrow keys)'],
-  [['Space'], 'Start the wave'],
-  [['1', '–', '5'], 'Pick a new gem'],
-  [['K'], 'Keep the picked gem'],
-  [['B'], 'Recipe book'],
-  [['P'], 'Pause'],
-  [['F'], 'Speed'],
-  [['M'], 'Mute'],
-  [['Esc'], 'Close'],
-];
 
 function slider(key: KeysOf<number>, label: string): Control {
   const id = `setting-${key}`;
@@ -57,8 +43,8 @@ function qualityChoice(): Control {
 }
 
 function keyList() {
-  return h('dl', { class: 'keys' }, ...KEYS.map(([keys, action]) =>
-    h('div', {}, h('dt', {}, ...keys.map((key) => (key === '–' ? key : h('kbd', {}, key)))), h('dd', {}, action))));
+  return h('dl', { class: 'keys' }, ...keyRows().map(({ keys, text }) =>
+    h('div', {}, h('dt', {}, ...keys.map((key) => h('kbd', {}, key))), h('dd', {}, text))));
 }
 
 function abandonButton(abandon: () => void) {

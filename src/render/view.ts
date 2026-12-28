@@ -5,20 +5,21 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { MAX_MVP, SIZE, type Point } from '../data/balance';
+import { MAX_MVP, type Point } from '../data/balance';
 import { TOWERS, type Effect } from '../data/towers';
 import type { Game } from '../sim/game';
 import { inside, Track } from '../sim/grid';
 import type { Hover } from '../preview';
 import type { Settings } from '../settings';
-import { STONE, type Tower } from '../sim/state';
-import { buildBoard, MID, placeStone, stoneGeometry, toWorld } from './board';
+import type { Tower } from '../sim/state';
+import { buildBoard, MID, toWorld } from './board';
 import { CreepView } from './creeps';
 import { Effects } from './effects';
 import { buildTower, type TowerModel } from './gemMeshes';
 import { GEM_COLORS } from './palette';
 import { Pool } from './pool';
 import { buildScenery } from './scenery';
+import { StoneView } from './stones';
 
 const PATH = new THREE.Color('#d9b56a'), PATH_NEW = new THREE.Color('#7df0c8');
 const HOME = { target: [0, 0, 0.8], position: [0, 39, 25] } as const;
@@ -42,7 +43,7 @@ export class View {
   private readonly bloom: UnrealBloomPass;
   private readonly creeps: CreepView;
   private readonly effects: Effects;
-  private readonly stones: Pool;
+  private readonly stones: StoneView;
   private readonly arrows: Pool;
   private readonly towers = new Map<number, TowerModel & { kind: string; halo: THREE.Mesh; born: number }>();
   private readonly heights = new Map<number, number>();
@@ -52,9 +53,9 @@ export class View {
   private readonly auraRing = ringMesh('#7df0c8', 0.6);
   private readonly hoard: THREE.Object3D;
   private track: Track | null = null;
-  private stoneKey = '';
   private readonly sun = new THREE.DirectionalLight('#ffe2b0', 2.6);
   private readonly scenery = buildScenery();
+  private quality: Settings['quality'] | null = null;
   private showPath = true;
   private canShake = true;
   private time = 0;
@@ -65,8 +66,8 @@ export class View {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1;
     this.scene.background = new THREE.Color('#0d1512');
     this.scene.fog = new THREE.Fog('#0d1512', 55, 110);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -77,8 +78,7 @@ export class View {
     const board = buildBoard();
     this.scene.add(board, this.scenery.root, this.rangeRing, this.auraRing);
     this.hoard = board.getObjectByName('hoard')!;
-    this.stones = new Pool(stoneGeometry(), new THREE.MeshStandardMaterial({ color: '#9c9482', roughness: 0.95, flatShading: true }), SIZE * SIZE, this.scene, true);
-    this.stones.mesh.receiveShadow = true;
+    this.stones = new StoneView(this.scene);
     const arrow = new THREE.Shape([new THREE.Vector2(0.2, 0), new THREE.Vector2(-0.1, 0.13), new THREE.Vector2(-0.03, 0), new THREE.Vector2(-0.1, -0.13)]);
     this.arrows = new Pool(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }), 900, this.scene);
     this.ghost = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.06, 0.94), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, toneMapped: false }));
@@ -117,7 +117,18 @@ export class View {
     this.canShake = s.screenShake;
     this.bloom.enabled = s.quality !== 'low';
     this.sun.castShadow = s.quality !== 'low';
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, { low: 1, medium: 1.5, high: 2 }[s.quality]));
+    if (s.quality !== this.quality) this.setRatio(Math.min(devicePixelRatio, { low: 1, medium: 1.5, high: 2 }[s.quality]));
+    this.quality = s.quality;
+  }
+
+  /** Trades sharpness for speed on graphics cards that cannot keep up. Lasts until the quality setting changes. */
+  lowerResolution() {
+    const ratio = this.renderer.getPixelRatio();
+    if (ratio > 0.8) this.setRatio(Math.max(0.8, ratio * 0.85));
+  }
+
+  private setRatio(ratio: number) {
+    this.renderer.setPixelRatio(ratio);
     this.resize();
   }
 
@@ -137,6 +148,9 @@ export class View {
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
+    // Bloom is a blur, so half the resolution looks the same.
+    const ratio = this.renderer.getPixelRatio() / 2;
+    this.bloom.setSize(w * ratio, h * ratio);
   }
 
   resetCamera() {
@@ -149,6 +163,20 @@ export class View {
     const speed = this.camera.position.distanceTo(this.controls.target) * 0.9 * dt;
     const ahead = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).setY(0).normalize();
     const move = new THREE.Vector3(-ahead.z, 0, ahead.x).multiplyScalar(right * speed).addScaledVector(ahead, -down * speed);
+    this.controls.target.add(move);
+    this.camera.position.add(move);
+  }
+
+  orbit(angle: number, zoom: number) {
+    const arm = this.camera.position.clone().sub(this.controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), angle).multiplyScalar(zoom);
+    this.camera.position.copy(arm).add(this.controls.target);
+  }
+
+  /** Moves the camera when a cell is off screen or under the panels. */
+  reveal({ x, y }: Point) {
+    const at = this.toScreen(x, y), margin = 90;
+    if (at.x > margin && at.x < innerWidth - margin && at.y > margin && at.y < innerHeight - margin) return;
+    const move = toWorld(x, y).sub(this.controls.target).setY(0).multiplyScalar(0.35);
     this.controls.target.add(move);
     this.camera.position.add(move);
   }
@@ -171,14 +199,14 @@ export class View {
 
   clear() {
     for (const [id, model] of this.towers) this.removeTower(id, model.root);
-    this.stoneKey = '';
+    this.stones.clear();
   }
 
   render(game: Game, { dt, alpha, selected, hover }: Frame) {
     this.time += dt;
     const combat = game.state.phase === 'wave' ? game.combat : null;
     this.syncTowers(game.state.towers, dt);
-    this.syncStones(game.state.cells);
+    this.stones.sync(game.state.cells);
     this.syncRings(game.state.towers.find((t) => t.id === selected));
     this.drawPath(game.route, hover);
     this.creeps.update(combat?.creeps ?? [], alpha, this.time, this.camera);
@@ -234,19 +262,6 @@ export class View {
       model.halo.visible = t.fresh || t.mvp >= MAX_MVP;
       model.halo.scale.setScalar(t.fresh ? 1.05 + Math.sin(this.time * 5) * 0.08 : 1.1);
     }
-  }
-
-  private syncStones(cells: readonly number[]) {
-    const key = cells.reduce((s, c, i) => (c === STONE ? `${s},${i}` : s), '');
-    if (key === this.stoneKey) return;
-    this.stoneKey = key;
-    this.stones.begin();
-    cells.forEach((c, i) => {
-      if (c !== STONE) return;
-      placeStone(this.dummy, i % SIZE, Math.floor(i / SIZE));
-      this.stones.add(this.dummy.matrix);
-    });
-    this.stones.end();
   }
 
   private syncRings(tower: Tower | undefined) {

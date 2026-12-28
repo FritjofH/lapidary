@@ -1,6 +1,8 @@
 import { audio } from './audio';
+import { FrameWatch } from './frameWatch';
 import { Input, type Position } from './input';
-import { TICK, type Point } from './data/balance';
+import type { KeyAction } from './keys';
+import { SIZE, TICK, type Point } from './data/balance';
 import { RECIPES, TOWERS } from './data/towers';
 import { WAVES } from './data/waves';
 import { previewAt, type Hover } from './preview';
@@ -12,7 +14,9 @@ import { nextMove, type BotStyle } from './sim/bot';
 import type { CombatEvent } from './sim/combat';
 import { Game, type Command } from './sim/game';
 import { cellIndex } from './sim/grid';
-import { STONE } from './sim/state';
+import { recipesFor } from './sim/recipes';
+import { mergeResult } from './sim/round';
+import { STONE, type Tower } from './sim/state';
 import { openBestiary } from './ui/bestiaryPage';
 import { h, openPage, pageIsOpen } from './ui/dom';
 import { openEnd, openRecords } from './ui/endPage';
@@ -40,6 +44,10 @@ export class App {
   private stone: Point | null = null;
   private hover: Hover | null = null;
   private readonly input: Input;
+  /** The cell steered with the arrow keys; moving the mouse takes over again. */
+  private cursor: Point | null = null;
+  private lastMouse: Position | null = null;
+  private readonly smooth = new FrameWatch(() => this.view.lowerResolution());
   private speed = 1;
   private paused = false;
   private debt = 0;
@@ -56,7 +64,7 @@ export class App {
     });
     this.book = createRecipeBook({ state: () => this.game.state, onSelect: (id) => this.select(id) });
     this.input = new Input(canvas, {
-      active: () => this.title === null, tap: (at) => this.click(at), key: (code) => this.onKey(code), gesture: () => audio.unlock(),
+      active: () => this.title === null, tap: (at) => this.click(at), action: (action) => this.actions[action](), slot: (i) => this.selectSlot(i), gesture: () => audio.unlock(),
     });
     onSettings((s) => this.view.apply(s));
     this.view.apply(settings);
@@ -68,6 +76,7 @@ export class App {
       this.play(new Game(bot.seed));
     } else this.showTitle();
     const loop = (now: number) => {
+      this.smooth.add(now - this.last);
       this.frame(Math.min(0.1, (now - this.last) / 1000));
       this.last = now;
       requestAnimationFrame(loop);
@@ -82,7 +91,7 @@ export class App {
     this.hud.root.remove();
     this.book.root.remove();
     audio.setMood('title');
-    const saved = loadGame();
+    const stored = loadGame(), saved = stored && stored.towers.length > 0 ? stored : null;
     const item = (label: string, run: () => void, primary = false) => h('button', { class: primary && 'primary', onclick: () => { audio.play('click'); run(); } }, label);
     this.title = h('section', { class: 'title' },
       h('h1', {}, 'Lapidary'),
@@ -115,7 +124,7 @@ export class App {
 
   private reset(game: Game) {
     this.game = game;
-    this.selected = this.stone = this.hover = null;
+    this.selected = this.stone = this.hover = this.cursor = null;
     this.debt = 0;
     this.paused = false;
     this.view.clear();
@@ -183,43 +192,69 @@ export class App {
   // --- Input ---
 
   private click(at: Position) {
-    const cell = this.view.pick(at.x, at.y), s = this.game.state;
-    const content = cell ? s.cells[cellIndex(cell.x, cell.y)] : 0;
+    this.cursor = null;
+    this.useCell(this.view.pick(at.x, at.y));
+  }
+
+  /** Selects what stands on a cell, or places a gem there. */
+  private useCell(cell: Point | null) {
+    const s = this.game.state, content = cell ? s.cells[cellIndex(cell.x, cell.y)] : 0;
     this.select(content > 0 ? content : null);
     if (!cell) return;
     if (content === STONE) this.stone = cell;
     else if (content === 0 && s.phase === 'place') this.send({ type: 'place', ...cell });
   }
 
-  private onKey(code: string): boolean {
-    const action = this.keyAction(code);
-    action?.();
-    return action !== null;
+  private readonly actions: Record<KeyAction, () => void> = {
+    left: () => this.moveCursor(-1, 0), right: () => this.moveCursor(1, 0), up: () => this.moveCursor(0, -1), down: () => this.moveCursor(0, 1),
+    act: () => { if (this.cursor) this.useCell(this.cursor); },
+    keep: () => this.withSelected((t) => this.send({ type: 'keep', id: t.id })),
+    merge: () => this.withSelected((t) => this.send({ type: 'merge', id: t.id, count: mergeResult(this.game.state, t, 4) ? 4 : 2 })),
+    combine: () => this.combineSelected(),
+    start: () => this.send({ type: 'startWave' }),
+    odds: () => this.send({ type: 'upgradeOdds' }),
+    remove: () => { if (this.stone) this.send({ type: 'removeStone', ...this.stone }); },
+    next: () => this.selectNext(),
+    speed: () => this.nextSpeed(), pause: () => this.togglePause(),
+    book: () => this.book.toggle(), help: () => { openHelp(); },
+    turnLeft: () => this.view.orbit(-0.12, 1), turnRight: () => this.view.orbit(0.12, 1),
+    zoomIn: () => this.view.orbit(0, 0.9), zoomOut: () => this.view.orbit(0, 1 / 0.9), home: () => this.view.resetCamera(),
+    mute: () => { changeSettings({ muted: !settings.muted }); this.hud.toast(settings.muted ? 'Sound off' : 'Sound on'); },
+    back: () => this.escape(),
+  };
+
+  private moveCursor(dx: number, dy: number) {
+    // A button clicked earlier would otherwise still take the next Enter.
+    (document.activeElement as HTMLElement | null)?.blur();
+    const from = this.cursor ?? this.hover ?? { x: 18, y: 17 }, limit = (v: number) => Math.min(SIZE - 1, Math.max(0, v));
+    this.cursor = { x: limit(from.x + dx), y: limit(from.y + dy) };
+    this.view.reveal(this.cursor);
   }
 
-  private keyAction(code: string): (() => void) | null {
-    const slot = /^(?:Digit|Numpad)([1-5])$/.exec(code);
-    if (slot) return this.selectSlot(+slot[1] - 1);
-    const actions: Record<string, () => void> = {
-      Space: () => this.send({ type: 'startWave' }),
-      KeyK: () => { if (this.selected !== null) this.send({ type: 'keep', id: this.selected }); },
-      KeyB: () => this.book.toggle(),
-      KeyP: () => this.togglePause(),
-      KeyF: () => this.nextSpeed(),
-      KeyM: () => changeSettings({ muted: !settings.muted }),
-      Delete: () => this.removeSelectedStone(),
-      Backspace: () => this.removeSelectedStone(),
-      Escape: () => this.escape(),
-    };
-    return actions[code] ?? null;
+  private withSelected(run: (tower: Tower) => void) {
+    const tower = this.game.state.towers.find((t) => t.id === this.selected);
+    if (tower) run(tower);
+    else this.hud.toast('Select a gem first.', 'bad');
   }
 
-  private selectSlot(i: number): (() => void) | null {
+  /** Makes the first special tower the selection allows, or else selects a tower that can become one. */
+  private combineSelected() {
+    const s = this.game.state, able = s.towers.filter((t) => recipesFor(s, t.id).length > 0);
+    const tower = able.find((t) => t.id === this.selected);
+    if (tower) this.send({ type: 'combine', id: tower.id, recipe: recipesFor(s, tower.id)[0] });
+    else if (able.length > 0) this.select(able[0].id);
+    else this.hud.toast('No recipe is complete yet.', 'bad');
+  }
+
+  private selectNext() {
+    const { towers } = this.game.state;
+    if (towers.length > 0) this.select(towers[(towers.findIndex((t) => t.id === this.selected) + 1) % towers.length].id);
+  }
+
+  private selectSlot(i: number) {
     const gem = this.game.state.towers.filter((t) => t.fresh)[i];
-    return gem ? () => this.select(gem.id) : null;
+    if (gem) this.select(gem.id);
   }
-
-  private removeSelectedStone() { if (this.stone) this.send({ type: 'removeStone', ...this.stone }); }
 
   private escape() {
     if (this.book.isOpen()) this.book.toggle(false);
@@ -228,8 +263,12 @@ export class App {
   }
 
   private refreshHover() {
-    const mouse = this.input.mouse, wanted = !this.title && this.game.state.phase === 'place';
-    this.hover = mouse && wanted ? previewAt(this.game, this.view.pick(mouse.x, mouse.y), this.hover) : null;
+    const { mouse } = this.input;
+    if (mouse !== this.lastMouse) this.cursor = null;
+    this.lastMouse = mouse;
+    if (this.title) this.hover = null;
+    else if (this.cursor) this.hover = previewAt(this.game, this.cursor, this.hover) ?? { ...this.cursor, ok: true, route: null };
+    else this.hover = mouse ? previewAt(this.game, this.view.pick(mouse.x, mouse.y), this.hover) : null;
   }
 
   // --- Loop ---
