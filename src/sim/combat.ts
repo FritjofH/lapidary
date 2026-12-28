@@ -3,6 +3,7 @@ import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } fro
 import type { CreepKind, Wave } from '../data/waves';
 import { AIR_TRACK, type Track } from './grid';
 import { random, type GameState, type Tower } from './state';
+import { count } from './tally';
 
 type Of<K extends Effect['k']> = Extract<Effect, { k: K }>;
 const find = <K extends Effect['k']>(def: TowerDef, k: K) => def.effects.find((e) => e.k === k) as Of<K> | undefined;
@@ -150,6 +151,7 @@ export class Combat {
     c.gone = true;
     this.state.castle = Math.max(0, this.state.castle - c.leak);
     this.state.leaks++;
+    count(this.state.tally.leaks, c.kind);
     this.events.push({ type: 'leak', damage: c.leak });
   }
 
@@ -260,6 +262,7 @@ export class Combat {
     c.hp -= dealt;
     f.tower.waveDamage += dealt;
     f.tower.totalDamage += dealt;
+    count(this.state.tally.damage, f.tower.kind, dealt);
     if (c.hp <= 1e-6) this.kill(f, c);
   }
 

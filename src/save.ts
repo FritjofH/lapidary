@@ -6,6 +6,7 @@ import { Game } from './sim/game';
 import { isReserved } from './sim/grid';
 import { isBuilding } from './sim/round';
 import { STONE, type GameState } from './sim/state';
+import { isTally, tallyOf } from './sim/tally';
 
 const SAVE_KEY = 'lapidary.save';
 const RESULTS_KEY = 'lapidary.results';
@@ -72,7 +73,8 @@ export function loadGame(): GameState | null {
     const text = localStorage.getItem(SAVE_KEY);
     if (text === null) return null;
     const state: unknown = JSON.parse(text);
-    if (isPlayable(state)) return state;
+    // Statistics are never worth losing a game for: a missing or damaged tally is rebuilt.
+    if (isPlayable(state)) return isTally(state.tally) ? state : { ...state, tally: tallyOf(state.towers) };
   } catch { /* Not JSON, or storage is blocked. */ }
   clearGame();
   return null;

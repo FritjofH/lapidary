@@ -7,6 +7,7 @@ import { RECIPES, TOWERS } from './data/towers';
 import { WAVES } from './data/waves';
 import { previewAt, type Hover } from './preview';
 import { View } from './render/view';
+import { remember } from './history';
 import { clearGame, loadGame, saveGame } from './save';
 import { changeSettings, onSettings, settings } from './settings';
 import { autoplay } from './sim/autoplay';
@@ -19,13 +20,14 @@ import { mergeResult } from './sim/round';
 import { STONE, type Tower } from './sim/state';
 import { openBestiary } from './ui/bestiaryPage';
 import { h, openPage, pageIsOpen } from './ui/dom';
-import { openEnd, openRecords } from './ui/endPage';
+import { openEnd } from './ui/endPage';
 import { Floaters } from './ui/floaters';
 import { openHelp } from './ui/helpPage';
 import { Hud } from './ui/hud';
 import { createRecipeBook } from './ui/recipeBook';
 import { discover } from './ui/recipeModel';
 import { openSettings } from './ui/settingsPage';
+import { openStats } from './ui/statsPage';
 
 const SPEEDS = [1, 2, 4];
 const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave' } as const;
@@ -100,7 +102,7 @@ export class App {
         saved && item(`Continue at wave ${saved.wave}`, () => this.play(Game.load(saved)), true),
         item('New game', () => this.newGame(saved !== null), !saved),
         item('How to play', () => openHelp()),
-        h('div', { class: 'pair' }, item('Bestiary', () => openBestiary()), item('Records', () => openRecords())),
+        h('div', { class: 'pair' }, item('Bestiary', () => openBestiary()), item('Statistics', () => openStats())),
         item('Settings', () => openSettings())));
     this.ui.append(this.title);
   }
@@ -321,6 +323,7 @@ export class App {
     audio.play(s.phase === 'won' ? 'win' : 'lose');
     if (this.bot) return;
     clearGame();
+    remember(s);
     openEnd(s, { onAgain: () => this.play(new Game((Math.random() * 2 ** 32) >>> 0)), onMenu: () => this.showTitle() });
   }
 

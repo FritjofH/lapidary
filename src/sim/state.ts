@@ -1,4 +1,5 @@
 import { CASTLE_HP, SIZE } from '../data/balance';
+import { tallyOf, type Tally } from './tally';
 
 /** place → choose → ready → wave → place … until won or lost. */
 export type Phase = 'place' | 'choose' | 'ready' | 'wave' | 'won' | 'lost';
@@ -34,13 +35,14 @@ export interface GameState {
   towers: Tower[];
   kills: number;
   leaks: number;
+  tally: Tally;
 }
 
 export const STONE = -1;
 
 export const newState = (seed: number): GameState => ({
   version: 1, seed, rng: seed >>> 0, phase: 'place', wave: 1, castle: CASTLE_HP, gold: 0, level: 1, nextId: 1,
-  cells: new Array<number>(SIZE * SIZE).fill(0), towers: [], kills: 0, leaks: 0,
+  cells: new Array<number>(SIZE * SIZE).fill(0), towers: [], kills: 0, leaks: 0, tally: tallyOf(),
 });
 
 /** Mulberry32, with its state kept in the save. */

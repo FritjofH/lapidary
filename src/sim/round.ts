@@ -3,6 +3,7 @@ import { GEM_TYPES, RECIPES, TOWERS } from '../data/towers';
 import { canBuild, cellIndex, inside } from './grid';
 import { ingredients } from './recipes';
 import { random, STONE, towerById, type GameState, type Tower } from './state';
+import { count } from './tally';
 
 /** Every command returns null when it worked, or a message for the player. */
 export type Outcome = string | null;
@@ -84,6 +85,7 @@ export function combine(s: GameState, id: number, recipe: number): Outcome {
   const used = ingredients(s, tower, recipe);
   if (!used) return 'You do not have all the parts.';
   tower.kind = RECIPES[recipe].out;
+  count(s.tally.made, tower.kind);
   tower.mvp = Math.min(MAX_MVP, Math.max(...used.map((t) => t.mvp)));
   if (tower.fresh) settle(s, tower);
   else petrify(s, used.filter((t) => t !== tower));

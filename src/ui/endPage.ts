@@ -2,19 +2,13 @@ import './endPage.css';
 import { CASTLE_HP, MAX_MVP } from '../data/balance';
 import { TOWERS } from '../data/towers';
 import { WAVES } from '../data/waves';
-import { recordResult, results, type Result } from '../save';
+import { recordResult, results } from '../save';
 import type { GameState, Tower } from '../sim/state';
 import { h, markup, openPage } from './dom';
+import { kills, num, outcome, percent } from './format';
 import { towerIcon } from './icons';
 
 const TOP_TOWERS = 5;
-
-const num = (n: number) => Math.round(n).toLocaleString('en-GB');
-const plural = (n: number, one: string, many: string) => `${num(n)} ${n === 1 ? one : many}`;
-const kills = (n: number) => plural(n, 'kill', 'kills');
-const percent = (share: number) => (share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`);
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-const outcome = (r: Result) => (r.won ? `Won with ${num(r.castle)} vault HP` : `Reached wave ${r.wave}`);
 
 const stat = (name: string, value: string) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
 
@@ -67,14 +61,4 @@ export function openEnd(state: GameState, actions: { onAgain: () => void; onMenu
   // A key still held from the fight must not press a button here.
   top.focus();
   return close;
-}
-
-export function openRecords(): () => void {
-  const list = results();
-  const content = list.length === 0
-    ? h('p', { class: 'dim' }, 'No finished games yet. Your ten best will be listed here.')
-    : h('ol', { class: 'records' }, ...list.map((r) => h('li', { class: r.won && 'won' },
-      h('b', {}, outcome(r)),
-      h('small', {}, `${kills(r.kills)} · ${day(r.date)} · Seed `, h('span', { class: 'seed-number' }, String(r.seed))))));
-  return openPage('Personal records', h('div', { class: 'end' }, content), { width: '480px' });
 }
