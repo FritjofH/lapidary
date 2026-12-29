@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { newRoom, Room, type Saved, type World } from '../relay/src/room';
+import { newRoom, Room, wake, type Saved, type World } from '../relay/src/room';
 import { isName, makeCode, PROTOCOL, readCode, readMessage, type FromRelay, type Mode, type Stamped } from '../src/net/messages';
 
 const key = (name: string) => name.toLowerCase().padEnd(16, 'x');
@@ -195,6 +195,19 @@ describe('what a room costs', () => {
     w.say('Bob', { t: 'score', score: { ...score, state: 'lost' } });
     expect(w.saves - before).toBe(2);
   });
+});
+
+describe('a relay that slept', () => {
+  it('knows from the moves alone how far a room got, so that moves need no second write', () => {
+    const w = new Fake('coop');
+    w.join('Anna'); w.join('Bob'); w.say('Anna', { t: 'start' }); w.say('Anna', { t: 'running', wave: 1 });
+    const asleep = structuredClone(w.saved), before = w.saves;
+    for (let i = 0; i < 8; i++) w.room.beat();
+    w.say('Bob', { t: 'move', move: { type: 'a' } }); w.say('Anna', { t: 'move', move: { type: 'b' } });
+    expect(w.saves).toBe(before);
+    expect(wake(asleep, w.log.at(-1))).toMatchObject({ moves: 2, tick: 24 });
+  });
+  it('starts from nothing in a new room', () => expect(wake(newRoom('RUBY-123456', 'vs', 'easy', 1), undefined)).toMatchObject({ moves: 0, tick: 0 }));
 });
 
 describe('messages', () => {

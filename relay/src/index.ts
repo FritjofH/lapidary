@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { isDifficulty, isMode, makeCode, readCode, readMessage, type FromRelay, type Hello, type Stamped, type ToRelay } from '../../src/net/messages';
 import { isDay, isList, LONGEST_ENTRY } from '../../src/net/scores';
 import { Board } from './board';
-import { BEAT_MS, newRoom, Room, type Saved } from './room';
+import { BEAT_MS, newRoom, Room, wake, type Saved } from './room';
 
 export { Board };
 
@@ -27,7 +27,11 @@ export class GameRoom extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     const saved = ctx.storage.kv.get<Saved>('room');
-    if (saved) this.open(saved);
+    if (saved) this.open(wake(saved, this.moves('ORDER BY n DESC LIMIT 1')[0]));
+  }
+
+  private moves(which: string, ...values: number[]) {
+    return this.ctx.storage.sql.exec<{ move: string }>(`SELECT move FROM moves ${which}`, ...values).toArray().map((r) => JSON.parse(r.move) as Stamped);
   }
 
   private open(saved: Saved) {
@@ -37,7 +41,7 @@ export class GameRoom extends DurableObject<Env> {
       here: () => new Set(this.sockets().map((ws) => tagOf(ws).key!)),
       save: (s) => storage.kv.put('room', s),
       append: (m) => { storage.sql.exec('INSERT INTO moves (n, move) VALUES (?, ?)', m.n, JSON.stringify(m)); },
-      movesFrom: (n) => storage.sql.exec<{ move: string }>('SELECT move FROM moves WHERE n >= ? ORDER BY n', n).toArray().map((r) => JSON.parse(r.move) as Stamped),
+      movesFrom: (n) => this.moves('WHERE n >= ? ORDER BY n', n),
       clock: (on) => this.clock(on),
       close: (key) => this.sockets(key).forEach((ws) => this.turnAway(ws, 'You were removed from this room.')),
     });

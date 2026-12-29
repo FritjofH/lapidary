@@ -44,6 +44,10 @@ export interface World {
 export const newRoom = (code: string, mode: Mode, difficulty: Difficulty, seed: number): Saved =>
   ({ code, mode, difficulty, seed, started: false, seats: [], speed: 1, paused: false, tick: 0, moves: 0, waveFrom: 0, clocked: 0, removed: [], fighting: 0, finished: 0, prints: {} });
 
+/** A room as it was saved, brought up to date by the last move: that one is written at once, and the room only now and then. */
+export const wake = (saved: Saved, last: Stamped | undefined): Saved =>
+  (last ? { ...saved, moves: last.n + 1, tick: Math.max(saved.tick, last.tick) } : saved);
+
 /** The rules of a room: who is in it, and in what order things happen. It knows nothing about the game itself. */
 export class Room {
   constructor(private readonly s: Saved, private readonly world: World) {}
@@ -125,7 +129,6 @@ export class Room {
     if (this.s.moves >= MOST_MOVES) return;
     const stamped: Stamped = { n: this.s.moves++, tick: this.s.tick, seat, move };
     this.world.append(stamped);
-    this.world.save(this.s);
     this.tell({ t: 'moves', list: [stamped], tick: this.s.tick });
   }
 
