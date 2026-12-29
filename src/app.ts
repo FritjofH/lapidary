@@ -21,7 +21,7 @@ import { openToplist } from './ui/toplistPage';
 import { myName, seatHere } from './net/me';
 import { View } from './render/view';
 import { remember } from './history';
-import { clearGame, loadGame, saveGame, recordEndless, type Slot } from './save';
+import { clearGame, loadGame, recordEndless } from './save';
 import { changeSettings, onSettings, settings } from './settings';
 import { autoplay } from './sim/autoplay';
 import { nextMove, type BotStyle } from './sim/bot';
@@ -74,7 +74,7 @@ export class App {
   private title: HTMLElement | null = null;
   private race: Race | null = null;
   private coop: Coop | null = null;
-  /** Moves for the toplist. Null when they are not known, or kept by the relay. */
+  /** Stores the game and its moves. Null for a bot, and for a game together, which lives with the relay. */
   private recorder: Recorder | null = null;
   private closeEnd: (() => void) | null = null;
   private selected: number | null = null;
@@ -119,7 +119,7 @@ export class App {
   start(bot: BotOptions | null) {
     if (bot) {
       this.bot = bot;
-      this.play(new Game(bot.seed));
+      this.play(new Game(bot.seed), null);
     } else {
       void sendUnsent();
       this.showTitle();
@@ -148,7 +148,7 @@ export class App {
       h('h1', {}, 'Lapidary'),
       h('p', {}, 'Place five gems. Keep one. Wall them in with the rest.'),
       h('nav', {},
-        saved && item(`Continue at wave ${saved.wave}`, () => this.resume(Game.load(saved), ''), true),
+        saved && item(`Continue at wave ${saved.wave}`, () => this.resume(Game.load(saved)), true),
         item('New game', () => this.newGame(saved !== null), !saved),
         relayAddress() !== '' && item('Play together', () => this.openTogether(null)),
         relayAddress() !== '' && item('Toplist', () => openToplist()),
@@ -186,7 +186,7 @@ export class App {
 
   private startCoop(link: Link) {
     this.coop = new Coop(link, {
-      fresh: (game) => this.play(game), tick: () => this.step(), mine: (c, error) => this.carriedOut(c, error),
+      fresh: (game) => this.play(game, null), tick: () => this.step(), mine: (c, error) => this.carriedOut(c, error),
       theirs: (c, news) => this.othersMoved(c, news), say: (text, tone) => this.hud.toast(text, tone),
     });
     this.coop.advance(0);
@@ -195,29 +195,24 @@ export class App {
   private startRace(link: Link) {
     const race = new Race(link);
     const game = race.game(), isNew = game.state.towers.length === 0;
-    this.play(game);
     this.race = race;
-    this.recorder = isNew ? Recorder.fresh(race.slot) : Recorder.resume(race.slot, game);
+    this.play(game, isNew ? Recorder.fresh(race.slot) : Recorder.resume(race.slot, game));
     this.hud.side.prepend(race.panel.root);
   }
 
-  private startFresh(game: Game) {
-    this.play(game);
-    this.recorder = Recorder.fresh('');
-  }
-  private resume(game: Game, slot: Slot) {
-    this.play(game);
-    this.recorder = Recorder.resume(slot, game);
-  }
+  private startFresh(game: Game) { this.play(game, Recorder.fresh('')); }
+
+  private resume(game: Game) { this.play(game, Recorder.resume('', game)); }
 
   private newGame(hasSave: boolean) {
     openNewGame({ hasSave, onStart: (difficulty) => this.startFresh(freshGame(difficulty)) });
   }
 
-  private play(game: Game) {
+  private play(game: Game, recorder: Recorder | null) {
     this.title?.remove();
     this.title = null;
     this.reset(game);
+    this.recorder = recorder;
     this.ui.append(this.floaters.root, this.hud.root, this.book.root);
     if (this.coop) this.hud.side.prepend(this.coop.panel.root);
     this.view.resetCamera();
@@ -302,15 +297,8 @@ export class App {
 
   private changed() {
     this.laying = this.swapping = null;
-    this.keep();
-    this.refresh();
-  }
-
-  /** Stores the game. One together lives with the relay. */
-  private keep() {
-    if (this.bot || this.coop) return;
-    saveGame(this.game.state, this.race?.slot);
     this.recorder?.save(this.game);
+    this.refresh();
   }
 
   private refresh() {

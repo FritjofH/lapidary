@@ -92,16 +92,13 @@ export function saveGame(state: GameState, slot: Slot = ''): void {
 }
 
 export function clearGame(slot: Slot = ''): void {
-  try { localStorage.removeItem(slotKey(slot)); } catch { /* Blocked storage holds nothing to clear. */ }
+  try { [slotKey(slot), tapeKey(slot)].forEach((k) => localStorage.removeItem(k)); } catch { /* Blocked storage holds nothing to clear. */ }
 }
 
 /** The moves behind a save, and the fingerprint of the state they lead to. */
 export interface StoredTape { print: string; tape: Tape }
 const tapeKey = (slot: Slot) => `${slotKey(slot)}.moves`;
 export const writeTape = (slot: Slot, stored: StoredTape) => write(tapeKey(slot), stored);
-export function clearTape(slot: Slot) {
-  try { localStorage.removeItem(tapeKey(slot)); } catch { /* Blocked storage holds nothing to clear. */ }
-}
 export function readTape(slot: Slot): StoredTape | null {
   try {
     const v = JSON.parse(localStorage.getItem(tapeKey(slot)) ?? 'null') as StoredTape | null;

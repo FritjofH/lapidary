@@ -1,5 +1,5 @@
 import { taped, type Tape } from './net/scores';
-import { clearTape, readTape, writeTape, type Slot } from './save';
+import { readTape, saveGame, writeTape, type Slot } from './save';
 import { fingerprint } from './sim/fingerprint';
 import type { Command, Game } from './sim/game';
 import { isBuilding } from './sim/round';
@@ -8,22 +8,26 @@ import type { GameState } from './sim/state';
 /** Loading a save can change the order of its fields, which says nothing about the game. */
 const printOf = (s: GameState) => fingerprint(Object.fromEntries(Object.entries(s).sort(([a], [b]) => (a < b ? -1 : 1))) as unknown as GameState);
 
-/** Remembers every move of a game, so that the toplist can play it again. */
+/** Stores a game in its own place, with every move, so that the toplist can play it again. */
 export class Recorder {
-  private constructor(private readonly slot: Slot, readonly tape: Tape) {}
+  /** The tape is null when the moves are not known, such as for a game that began before there was a toplist. */
+  private constructor(private readonly slot: Slot, readonly tape: Tape | null) {}
 
   /** For a new game. */
   static fresh(slot: Slot) { return new Recorder(slot, { ticks: 0, moves: [] }); }
 
-  /** For a game from a save. Null when its moves are not known, such as for one that began before there was a toplist. */
-  static resume(slot: Slot, { state }: Game): Recorder | null {
+  /** For a game from a save. */
+  static resume(slot: Slot, { state }: Game) {
     const stored = readTape(slot);
-    return stored?.print === printOf(state) ? new Recorder(slot, stored.tape) : null;
+    return new Recorder(slot, stored?.print === printOf(state) ? stored.tape : null);
   }
 
-  move(c: Command) { this.tape.moves.push(taped(this.tape.ticks, c)); }
-  tick() { this.tape.ticks++; }
-  /** Together with the save itself, which is never made during a wave. */
-  save({ state }: Game) { if (isBuilding(state)) writeTape(this.slot, { print: printOf(state), tape: this.tape }); }
-  clear() { clearTape(this.slot); }
+  move(c: Command) { this.tape?.moves.push(taped(this.tape.ticks, c)); }
+  tick() { if (this.tape) this.tape.ticks++; }
+  /** Between waves only: a game goes on from the start of the wave it was left in. */
+  save({ state }: Game) {
+    if (!isBuilding(state)) return;
+    saveGame(state, this.slot);
+    if (this.tape) writeTape(this.slot, { print: printOf(state), tape: this.tape });
+  }
 }
