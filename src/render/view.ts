@@ -42,7 +42,7 @@ const reach = (e: Effect) => ('radius' in e && e.k !== 'cleave' ? e.radius : 0);
 
 interface Ringed extends Point { def: TowerDef }
 
-export interface Frame { dt: number; alpha: number; selected: number | null; foe: Creep | null; hover: Hover | null }
+export interface Frame { dt: number; alpha: number; selected: number | null; foe: Creep | null; hover: Hover | null; /** Good places to build, for a new player. */ marks: readonly Point[] }
 
 /** Draws a game. It reads the game and never changes it. */
 export class View {
@@ -59,6 +59,7 @@ export class View {
   /** The slate about to be laid. */
   private sample: { key: string; model: THREE.Object3D } | null = null;
   private readonly arrows: Pool;
+  private readonly marks: Pool;
   private readonly towers = new Map<number, TowerModel & Point & { kind: string; halo: THREE.Mesh; born: number; color: THREE.Color; burn: number }>();
   private readonly heights = new Map<number, number>();
   private readonly dummy = new THREE.Object3D();
@@ -103,6 +104,7 @@ export class View {
     this.stones = new StoneView(this.scene);
     const arrow = new THREE.Shape([new THREE.Vector2(0.2, 0), new THREE.Vector2(-0.1, 0.13), new THREE.Vector2(-0.03, 0), new THREE.Vector2(-0.1, -0.13)]);
     this.arrows = new Pool(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }), 900, this.scene);
+    this.marks = new Pool(new THREE.BoxGeometry(0.86, 0.05, 0.86), new THREE.MeshBasicMaterial({ color: '#6dffc4', transparent: true, opacity: 0.55, toneMapped: false }), 5, this.scene);
     this.ghost = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.06, 0.94), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, toneMapped: false }));
     this.scene.add(this.ghost);
     this.creeps = new CreepView(this.scene);
@@ -173,6 +175,8 @@ export class View {
     const back = Math.max(1, 1.25 / this.camera.aspect);
     this.controls.target.set(...HOME.target);
     this.camera.position.set(HOME.position[0], HOME.position[1] * back, HOME.position[2] * back);
+    this.controls.update();
+    this.camera.updateMatrixWorld();
   }
 
   pan(right: number, down: number, dt: number) {
@@ -192,7 +196,12 @@ export class View {
   reveal({ x, y }: Point) {
     const at = this.toScreen(x, y), clear = (v: number, size: number) => Math.min(v, size - v) > 90;
     if (clear(at.x, innerWidth) && clear(at.y, innerHeight)) return;
-    const move = toWorld(x, y).sub(this.controls.target).setY(0).multiplyScalar(0.35);
+    this.goTowards({ x, y }, 0.35);
+  }
+
+  /** Moves the camera a part of the way to a cell, or all of it. */
+  goTowards({ x, y }: Point, part = 1) {
+    const move = toWorld(x, y).sub(this.controls.target).setY(0).multiplyScalar(part);
     this.controls.target.add(move);
     this.camera.position.add(move);
   }
@@ -237,7 +246,7 @@ export class View {
     this.drawnCells = null;
   }
 
-  render(game: Game, { dt, alpha, selected, foe, hover }: Frame) {
+  render(game: Game, { dt, alpha, selected, foe, hover, marks }: Frame) {
     this.time += dt;
     const combat = game.state.phase === 'wave' ? game.combat : null;
     this.glows.begin(this.camera);
@@ -246,6 +255,7 @@ export class View {
     this.slates.update(game.state.slates, this.time);
     this.syncRings(this.ringed(game.state, selected, hover));
     this.syncFoe(foe, alpha);
+    this.drawMarks(marks);
     this.drawPath(game.route, hover);
     this.creeps.update(combat?.creeps ?? [], alpha, dt, this.camera);
     this.creepLights.update(combat?.creeps ?? [], alpha, this.time);
@@ -370,6 +380,18 @@ export class View {
     if (!foe) return;
     this.foeRing.position.copy(creepPosition(foe, alpha)).setY(0.09);
     this.foeRing.scale.setScalar(bodyOf(foe) * 1.35);
+  }
+
+  private drawMarks(marks: readonly Point[]) {
+    this.marks.begin();
+    for (const { x, y } of marks) {
+      this.dummy.position.copy(toWorld(x, y, 0.05));
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(0.9 + Math.sin(this.time * 4) * 0.1);
+      this.dummy.updateMatrix();
+      this.marks.add(this.dummy.matrix);
+    }
+    this.marks.end();
   }
 
   private drawPath(route: Point[], hover: Hover | null) {

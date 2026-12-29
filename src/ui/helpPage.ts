@@ -247,10 +247,13 @@ function endless() {
     p(`After a win you can keep going with the same maze. Every wave is tougher than the last, and ${KIND_INFO.final.name} is back in wave ${FINAL_EVERY * Math.ceil((WAVES.length + 1) / FINAL_EVERY)} and every ${FINAL_EVERY} waves after that. The win stays yours, and Statistics keeps your longest run.`));
 }
 
-export function openHelp(): () => void {
+/** `onGuide` starts a game with hints. */
+export function openHelp(onGuide?: () => void): () => void {
   // Focusable, so that the keyboard can scroll it.
   const page = h('div', { class: 'help', role: 'region', 'aria-label': 'Rules', tabindex: 0 },
+    onGuide && h('button', { class: 'primary', onclick: () => { close(); onGuide(); } }, 'Play a game with hints'),
     goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), killBonuses(), mvp(), special(), armourTypes(), damageTests(), endless(), daily(), gems(),
     h('p', { class: 'dim' }, 'Lapidary is made with free art, typefaces and code: ', h('a', { href: `${import.meta.env.BASE_URL}licenses.txt`, target: '_blank' }, 'credits and licences'), '.'));
-  return openPage('How to play', page, { width: '800px' });
+  const close = openPage('How to play', page, { width: '800px' });
+  return close;
 }

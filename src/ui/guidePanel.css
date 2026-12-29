@@ -1,0 +1,5 @@
+.guide { flex: none; padding: 12px 14px; display: grid; gap: 6px; border-color: var(--good); }
+.guide h3 { font-size: 20px; color: var(--good); }
+.guide p { font-size: 14px; line-height: 1.4; }
+.guide button { justify-self: end; min-height: 34px; padding: 4px 12px; font-size: 13px; }
+@media (max-width: 720px) { .guide { padding: 8px 12px; gap: 2px; grid-template-columns: 1fr auto; } .guide p { grid-column: 1 / -1; font-size: 13px; } .guide h3 { font-size: 17px; align-self: center; } .guide button { grid-area: 1 / 2; } }

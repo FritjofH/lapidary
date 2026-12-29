@@ -4,12 +4,13 @@ import { FrameWatch } from './frameWatch';
 import { Input, type Position } from './input';
 import type { KeyAction } from './keys';
 import { ARMOR_NAMES, ATTACK_NAMES, matchOf } from './data/armor';
-import { medalFor, MEDALS, SIZE, TESTS, TICK, type Point } from './data/balance';
+import { GEMS_PER_ROUND, medalFor, MEDALS, SIZE, TESTS, TICK, type Point } from './data/balance';
 import type { Difficulty } from './data/difficulty';
 import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
 import { PACKRAT, type CreepKind } from './data/waves';
 import { foeAt } from './foe';
+import { beginGuide, endGuide, goodCells, GUIDED, guideIsOn, hintFor, isNewHere } from './guide';
 import { Pacer, rateFor } from './pacer';
 import { aimLay, aimSwap, contentAt, cursorAt, previewAt, previewSlate, type Hover, type Laying } from './preview';
 import { Coop, type Pace } from './coop';
@@ -42,6 +43,7 @@ import { openEnd } from './ui/endPage';
 import { Floaters } from './ui/floaters';
 import { openHelp } from './ui/helpPage';
 import { num } from './ui/format';
+import { GuidePanel } from './ui/guidePanel';
 import { Hud } from './ui/hud';
 import { openNewGame } from './ui/newGamePage';
 import { createRecipeBook } from './ui/recipeBook';
@@ -82,6 +84,8 @@ export class App {
   private selected: number | null = null;
   /** The creature that the panel is about. */
   private foe: Creep | null = null;
+  private readonly guide = new GuidePanel(() => { endGuide(); this.guide.update(null); });
+  private marks: { round: string; cells: Point[] } = { round: '', cells: [] };
   private stone: Point | null = null;
   private hover: Hover | null = null;
   /** The slate that the next click lays down. */
@@ -172,7 +176,7 @@ export class App {
         relayAddress() !== '' && item('Play together', () => this.openTogether(null)),
         relayAddress() !== '' && item('Toplist', () => openToplist()),
         item('Daily game', () => openDaily({ hasSave: saved !== null, onStart: (game) => this.startFresh(game) })),
-        item('How to play', () => openHelp()),
+        item('How to play', () => openHelp(() => this.newGame(saved !== null, true))),
         h('div', { class: 'pair' }, item('Bestiary', () => openBestiary()), item('Statistics', () => openStats())),
         item('Settings', () => openSettings())));
     this.ui.append(this.title);
@@ -223,8 +227,11 @@ export class App {
 
   private resume(game: Game) { this.play(game, Recorder.resume('', game)); }
 
-  private newGame(hasSave: boolean) {
-    openNewGame({ hasSave, onStart: (difficulty) => this.startFresh(freshGame(difficulty)) });
+  private newGame(hasSave: boolean, guided = !hasSave && isNewHere()) {
+    openNewGame({ hasSave, onStart: (difficulty) => {
+      if (guided) beginGuide(); else endGuide();
+      this.startFresh(freshGame(difficulty));
+    } });
   }
 
   private play(game: Game, recorder: Recorder | null) {
@@ -234,6 +241,7 @@ export class App {
     this.recorder = recorder;
     this.ui.append(this.floaters.root, this.hud.root, this.book.root);
     if (this.coop) { this.hud.side.prepend(this.coop.panel.root); this.floaters.root.after(this.coop.pointers.root); }
+    this.hud.side.prepend(this.guide.root);
     this.view.resetCamera();
     audio.setMood('build');
     this.changed();
@@ -521,13 +529,39 @@ export class App {
   frame(dt: number) {
     this.alpha = this.coop ? this.together(this.coop, dt) : this.alone(dt);
     if (this.foe && !this.creeps.includes(this.foe)) this.foe = null;
+    this.showHint();
     this.input.forEachPan((right, down) => this.view.pan(right, down, dt));
     this.refreshHover();
     if (this.title) this.view.drift(dt);
     this.race?.update(this.game.state, dt);
-    this.view.render(this.game, { dt, alpha: this.alpha, selected: this.selected, foe: this.foe, hover: this.hover });
+    this.view.render(this.game, { dt, alpha: this.alpha, selected: this.selected, foe: this.foe, hover: this.hover, marks: this.marks.cells });
     this.drainEvents();
     if (!this.title) this.hud.update({ game: this.game, selected: this.selected, foe: this.foe, stone: this.stone, laying: this.laying, swapping: this.swapping, speed: this.pace.speed, paused: this.pace.paused });
+  }
+
+  /** The hints are about a game alone, and not about the one that plays itself behind the title. */
+  private get guided() { return guideIsOn() && [this.title, this.bot, this.race, this.coop].every((o) => o === null); }
+
+  private showHint() {
+    const s = this.game.state, { guided } = this, hint = guided ? hintFor(s) : null;
+    this.guide.update(hint);
+    const round = hint && s.phase === 'place' ? `${s.seed} ${s.wave} ${s.towers.length}` : '';
+    if (round !== this.marks.round) {
+      this.marks = { round, cells: round ? goodCells(s) : [] };
+      this.showMarks();
+    }
+    if (guided && s.wave > GUIDED + 1) endGuide();
+  }
+
+  /** On a phone the marks can be off screen, or under a panel. The camera moves only as a round begins. */
+  private showMarks() {
+    const { cells } = this.marks;
+    if (cells.length < GEMS_PER_ROUND[0]) return;
+    const hidden = cells.some((c) => {
+      const { x, y } = this.view.toScreen(c.x, c.y);
+      return document.elementFromPoint(x, y) !== this.view.renderer.domElement;
+    });
+    if (hidden) this.view.goTowards(cells[0]);
   }
 
   /** Both return how far the picture is between two ticks. An open page stops only a game alone. */
