@@ -1,4 +1,5 @@
 import { SIZE, WAYPOINTS, type Point } from '../data/balance';
+import { hypot } from './exact';
 
 export type BuildError = 'outside' | 'reserved' | 'occupied' | 'blocks';
 
@@ -129,7 +130,7 @@ export function canBuild(cells: readonly number[], x: number, y: number): BuildE
 
 export function pathLength(path: readonly Point[]): number {
   let sum = 0;
-  for (let i = 1; i < path.length; i++) sum += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  for (let i = 1; i < path.length; i++) sum += hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
   return sum;
 }
 
@@ -138,7 +139,7 @@ export class Track {
   readonly length: number;
   private readonly marks: number[] = [0];
   constructor(readonly points: readonly Point[]) {
-    for (let i = 1; i < points.length; i++) this.marks.push(this.marks[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+    for (let i = 1; i < points.length; i++) this.marks.push(this.marks[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
     this.length = this.marks[points.length - 1];
   }
   at(dist: number): Point & { dx: number; dy: number } {

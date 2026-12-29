@@ -250,6 +250,7 @@ function endless() {
 export function openHelp(): () => void {
   // Focusable, so that the keyboard can scroll it.
   const page = h('div', { class: 'help', role: 'region', 'aria-label': 'Rules', tabindex: 0 },
-    goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), killBonuses(), mvp(), special(), armourTypes(), damageTests(), endless(), daily(), gems());
+    goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), killBonuses(), mvp(), special(), armourTypes(), damageTests(), endless(), daily(), gems(),
+    h('p', { class: 'dim' }, 'Lapidary is made with free art, typefaces and code: ', h('a', { href: `${import.meta.env.BASE_URL}licenses.txt`, target: '_blank' }, 'credits and licences'), '.'));
   return openPage('How to play', page, { width: '800px' });
 }

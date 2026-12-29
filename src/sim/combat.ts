@@ -4,6 +4,7 @@ import { slateDef } from '../data/slates';
 import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } from '../data/towers';
 import { PACKRAT, type CreepKind, type Wave } from '../data/waves';
 import { AIR_TRACK, type Track } from './grid';
+import { hypot, power } from './exact';
 import { random, type GameState, type Slate, type Tower } from './state';
 import { count } from './tally';
 
@@ -77,7 +78,7 @@ const FURY = 1.2;
 
 /** Share of slow and stun a creep feels. */
 const control = (c: Creep) => (HUGE.includes(c.kind) ? BOSS_CONTROL : 1);
-const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const distance = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
 
 /** Strongest aura of each kind wins; auras of one kind do not add up. */
 export function buildFighters(towers: readonly Tower[], slates: readonly Slate[] = []): Fighter[] {
@@ -115,7 +116,7 @@ const slateFighter = (tower: Slate): Fighter =>
   ({ tower, def: slateDef(tower.kind, tower.power), damage: 0, boost: 1, interval: 1, range: 0, crits: [] });
 
 /** Physical damage multiplier. Armour below zero adds damage, up to double. */
-export const armorFactor = (armor: number) => (armor >= 0 ? 1 / (1 + 0.06 * armor) : 2 - Math.pow(0.94, -armor));
+export const armorFactor = (armor: number) => (armor >= 0 ? 1 / (1 + 0.06 * armor) : 2 - power(0.94, -armor));
 
 /** One running wave. It writes kills, gold and castle damage straight to the game state. */
 export class Combat {

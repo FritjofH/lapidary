@@ -1,5 +1,6 @@
 import { ARMOR_OF, type ArmorType } from './armor';
 import { MEDALS, TESTS } from './balance';
+import { power } from '../sim/exact';
 import { DIFFICULTIES, HASTE_FROM, type Difficulty } from './difficulty';
 
 export type CreepKind = 'normal' | 'swarm' | 'fast' | 'armored' | 'warded' | 'flying' | 'boss' | 'final' | 'test' | 'packrat';
@@ -72,10 +73,10 @@ const HP_ANCHORS: [wave: number, hp: number][] = [
 ];
 
 function baseHp(n: number): number {
-  if (n > WAVE_COUNT) return baseHp(WAVE_COUNT) * ENDLESS_GROWTH ** (n - WAVE_COUNT);
+  if (n > WAVE_COUNT) return baseHp(WAVE_COUNT) * power(ENDLESS_GROWTH, n - WAVE_COUNT);
   const i = Math.max(1, HP_ANCHORS.findIndex(([w]) => w >= n));
   const [w0, h0] = HP_ANCHORS[i - 1], [w1, h1] = HP_ANCHORS[i];
-  return h0 * Math.pow(h1 / h0, (n - w0) / (w1 - w0));
+  return h0 * power(h1 / h0, (n - w0) / (w1 - w0));
 }
 
 type WildWave = Wave & { kind: WildKind };

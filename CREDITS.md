@@ -15,3 +15,9 @@ All art files in `public/art` are made from CC0 1.0 (public domain) works. Credi
 | Ground detail | Leafy Grass, Brown Mud 03 | Poly Haven | https://polyhaven.com | polyhaven.com |
 
 `tools/art.ts` turns the original files into the ones the game loads.
+
+## Everything else
+
+- Sound and music are made in the browser by `src/audio`. There are no recordings.
+- [three.js](https://threejs.org) is MIT licensed. The typefaces Marcellus and Mulish have the SIL Open Font License 1.1.
+- `public/licenses.txt` goes with the game and holds those licences. Update it when a package is added.

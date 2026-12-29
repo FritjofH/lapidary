@@ -1,5 +1,6 @@
 import { SLATE_GAP, SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
 import { TOWERS, type GemType } from '../data/towers';
+import { hypot } from './exact';
 import { cellIndex, inside, isReserved } from './grid';
 import { isBuilding, type Outcome } from './round';
 import type { GameState, Slate } from './state';
@@ -26,7 +27,7 @@ export function slateSpot(s: GameState, x: number, y: number, moving?: Slate): O
   if (!inside(x, y)) return 'That is off the map.';
   if (isReserved(x, y)) return 'Keep the entrance, checkpoints and vault clear.';
   if (s.cells[cellIndex(x, y)] !== 0) return 'A slate has to lie where creatures can walk.';
-  const crowded = s.slates.some((o) => o !== moving && Math.hypot(o.x - x, o.y - y) < SLATE_GAP);
+  const crowded = s.slates.some((o) => o !== moving && hypot(o.x - x, o.y - y) < SLATE_GAP);
   return crowded ? `Slates must lie at least ${SLATE_GAP} cells apart.` : null;
 }
 
