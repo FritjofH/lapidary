@@ -9,6 +9,8 @@ export interface Settings {
   autoStart: boolean;
   damageNumbers: boolean;
   meter: boolean;
+  /** The panel about the wave is folded out. */
+  waveInfo: boolean;
 }
 
 const KEY = 'lapidary.settings';
@@ -16,7 +18,7 @@ const KEY = 'lapidary.settings';
 const roomy = () => !globalThis.matchMedia?.('(max-width: 720px)').matches;
 const DEFAULTS: Settings = {
   sound: 0.6, music: 0.35, muted: false, quality: 'high',
-  showPath: true, screenShake: true, autoStart: false, damageNumbers: true, meter: roomy(),
+  showPath: true, screenShake: true, autoStart: false, damageNumbers: true, meter: roomy(), waveInfo: false,
 };
 
 const volume = (value: unknown, fallback: number) =>
@@ -37,6 +39,7 @@ function validate(raw: unknown, fallback: Settings): Settings {
     autoStart: flag(from.autoStart, fallback.autoStart),
     damageNumbers: flag(from.damageNumbers, fallback.damageNumbers),
     meter: flag(from.meter, fallback.meter),
+    waveInfo: flag(from.waveInfo, fallback.waveInfo),
   };
 }
 

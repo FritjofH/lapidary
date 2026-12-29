@@ -43,18 +43,11 @@
   .bestiary canvas { width: 64px; height: 64px; }
 }
 
-.bestiary .about .match { display: flex; flex-wrap: wrap; gap: 4px 18px; }
-.bestiary .match li { align-items: center; gap: 6px; }
-.bestiary .match .dim { color: var(--dim); }
-.bestiary .match .more { color: var(--good); font-weight: 700; }
-.bestiary .match .less { color: var(--bad); font-weight: 700; }
 .bestiary .extra { grid-template-columns: minmax(0, 1fr); }
 .bestiary .extra p + p { margin-top: 6px; }
-.bestiary .match .attack { display: inline-flex; align-items: center; gap: 5px; }
-.bestiary .match .attack { margin-right: 8px; }
-.bestiary .match li { flex-wrap: wrap; }
 .bestiary .about .match + .match { padding-top: 8px; border-top: 1px dashed var(--line); }
 .bestiary .strip > .gilded { box-shadow: inset 0 4px 0 #ffcf56; }
 .bestiary .strip > .gilded[aria-current] { box-shadow: inset 0 4px 0 #ffcf56, 0 0 0 2px var(--brass); }
 .bestiary .key .gilt { width: 14px; height: 4px; background: #ffcf56; }
 .bestiary .medals { margin-top: 10px; }
+.bestiary .about .match { display: flex; flex-wrap: wrap; gap: 4px 18px; }

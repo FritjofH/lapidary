@@ -1,0 +1,7 @@
+.match { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
+.match li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.match .dim { color: var(--dim); }
+.match .gems { flex: none; display: flex; }
+.match .attack { display: inline-flex; align-items: center; gap: 5px; margin-right: 8px; }
+.match .more { color: var(--good); font-weight: 700; }
+.match .less { color: var(--bad); font-weight: 700; }

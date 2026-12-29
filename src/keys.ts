@@ -1,6 +1,6 @@
 export type KeyAction =
   | 'start' | 'keep' | 'merge' | 'combine' | 'odds' | 'remove' | 'next' | 'act' | 'left' | 'right' | 'up' | 'down'
-  | 'turnLeft' | 'turnRight' | 'zoomIn' | 'zoomOut' | 'home' | 'book' | 'wish' | 'downgrade' | 'repair' | 'swap' | 'slate' | 'meter' | 'help' | 'pause' | 'speed' | 'mute' | 'back';
+  | 'turnLeft' | 'turnRight' | 'zoomIn' | 'zoomOut' | 'home' | 'book' | 'wish' | 'downgrade' | 'repair' | 'swap' | 'slate' | 'meter' | 'waveInfo' | 'help' | 'pause' | 'speed' | 'mute' | 'back';
 
 /** One place for every key: the game reads `codes`, the settings page shows `label` and `text`. */
 export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: string; text: string }[] = [
@@ -24,6 +24,7 @@ export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: s
   { action: 'swap', codes: ['KeyR'], label: 'R', text: 'Swap the selected tower with another' },
   { action: 'repair', codes: ['KeyV'], label: 'V', text: 'Repair the vault' },
   { action: 'meter', codes: ['KeyT'], label: 'T', text: 'Show or hide the damage meter' },
+  { action: 'waveInfo', codes: ['KeyO'], label: 'O', text: 'Show or hide what the wave is like' },
   { action: 'book', codes: ['KeyB'], label: 'B', text: 'Recipe book' },
   { action: 'help', codes: ['KeyH', 'F1'], label: 'H', text: 'How to play' },
   { action: 'turnLeft', codes: ['KeyQ'], label: 'Q', text: 'Turn the camera' },

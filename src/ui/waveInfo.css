@@ -1,0 +1,29 @@
+.stats .wave { padding: 0; }
+.stats .wave button { height: 100%; width: 100%; min-height: 44px; padding: 5px 12px 5px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; border-radius: 7px; background: none; box-shadow: none; text-align: left; }
+.stats .wave button > span { display: grid; min-width: 0; }
+.stats .wave button i { font-style: normal; color: var(--dim); transition: transform 0.15s; }
+.stats .wave button:hover { background: #f0be5a1f; }
+.stats .wave button:hover i { color: var(--brass); }
+.stats .wave [aria-expanded='true'] i { transform: rotate(180deg); color: var(--brass); }
+
+.foe { position: fixed; left: 12px; top: var(--hud-top); width: 344px; max-height: calc(100dvh - var(--hud-top) - 100px); overflow: auto; padding: 14px; display: grid; gap: 10px; z-index: 9; font-size: 14px; line-height: 1.35; }
+.foe h3 { display: flex; align-items: center; gap: 8px; font-size: 21px; }
+.foe h4 { margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font: 400 17px/1.2 var(--display); }
+.foe .gilt { color: #ffcf56; }
+.foe .dim { color: var(--dim); }
+.foe dl { display: grid; grid-template-columns: repeat(3, auto); gap: 8px 12px; margin: 0; }
+.foe dt { font-size: 12px; color: var(--dim); }
+.foe dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.foe dd small { font-weight: 500; font-size: 12px; color: var(--dim); }
+.foe .match { display: grid; gap: 4px; }
+.foe .match li:not(:first-child) { display: grid; grid-template-columns: max-content 1fr auto; gap: 8px; }
+.foe .match .dim { min-width: 52px; white-space: nowrap; }
+.foe .match .attack { margin: 0; gap: 3px; white-space: nowrap; font-size: 13px; }
+.foe .match .gems :is(img, svg) { width: 17px; height: 17px; }
+.foe .match + .match { padding-top: 8px; border-top: 1px dashed var(--line); }
+.foe .ahead { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+.foe .ahead li { display: grid; grid-template-columns: 20px 16px 1fr auto; align-items: center; gap: 0 6px; }
+.foe .ahead li > :last-child { font-size: 13px; text-align: right; }
+/* The recipe book lies in the same place. */
+body:has(.book:not([hidden])) .foe { display: none; }
+@media (max-width: 720px) { .foe { left: 8px; right: 8px; width: auto; max-height: 46dvh; z-index: 11; } }

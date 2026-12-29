@@ -16,6 +16,7 @@ import { h, markup } from './dom';
 import { short as fmt } from './format';
 import { towerIcon } from './icons';
 import { Meter } from './meter';
+import { WaveInfo } from './waveInfo';
 
 export interface HudActions extends Omit<DockActions, 'wish'> {
   setSpeed(): void;
@@ -23,6 +24,7 @@ export interface HudActions extends Omit<DockActions, 'wish'> {
   toggleBook(): void;
   showUsing(kind: string): void;
   menu(): void;
+  bestiary(): void;
   /** The next click picks the tower that trades places with this one. */
   swap(id: number): void;
 }
@@ -68,6 +70,7 @@ export class Hud {
   private readonly dock: Dock;
   private readonly info = h('aside', { class: 'info panel', 'aria-label': 'Selection' });
   private readonly meter: Meter;
+  private readonly waveInfo: WaveInfo;
   private toastTimer = 0;
   private toastBox: HTMLElement | null = null;
   private drawn = '';
@@ -78,17 +81,19 @@ export class Hud {
     this.speed = h('button', { title: 'Game speed (F)', onclick: () => on.setSpeed() });
     this.pause = h('button', { class: 'icon', title: 'Pause (P)', onclick: () => on.togglePause() });
     this.dock = new Dock({ ...on, wish: () => this.toggleWish() });
+    this.waveInfo = new WaveInfo(() => on.bestiary());
     this.meter = new Meter((id) => on.select(id));
     this.root.append(
       h('div', { class: 'hud' },
         h('div', { class: 'group' },
           h('div', { class: 'stats panel' },
-            h('div', { class: 'wave' }, this.wave, this.waveHint), this.vaultBox,
+            h('div', { class: 'wave' }, this.waveInfo.button(this.wave, this.waveHint)), this.vaultBox,
             h('div', {}, this.gold, h('small', {}, 'Gold')), h('div', { title: 'Length of the walk through your maze' }, this.path, h('small', {}, 'Path'))),
           this.odds),
         h('div', { class: 'group' },
           h('button', { title: 'Recipe book (B)', onclick: () => on.toggleBook() }, 'Recipes ', h('kbd', {}, 'B')), this.speed, this.pause,
           h('button', { class: 'icon', title: 'Menu (Esc)', 'aria-label': 'Menu', onclick: () => on.menu() }, '☰'))),
+      this.waveInfo.root,
       h('div', { class: 'side' }, this.info, this.meter.root), this.dock.root);
   }
 
@@ -123,6 +128,7 @@ export class Hud {
       this.drawInfo(m);
     }
     this.meter.update(m.game, m.selected);
+    this.waveInfo.update(m.game);
     this.updateRecord([...m.game.state.towers, ...m.game.state.slates].find((t) => t.id === m.selected));
   }
 
@@ -130,7 +136,6 @@ export class Hud {
     const s = game.state, wave = waveFor(s.wave, s.difficulty), kind = KIND_INFO[game.testing ? 'test' : wave.kind];
     set(this.wave, game.testing ? 'Damage test' : `Wave ${s.wave} · ${wave.gilded ? 'Gilded ' : ''}${kind.name}`);
     set(this.waveHint, waveProgress(game, wave));
-    this.wave.parentElement!.title = kind.hint;
     set(this.vault, String(s.castle));
     this.vaultBox.classList.toggle('low', s.castle <= 30);
     set(this.gold, fmt(s.gold));

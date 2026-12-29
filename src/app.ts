@@ -88,6 +88,7 @@ export class App {
     this.hud = new Hud({
       send: (c) => this.send(c), select: (id) => this.select(id), setSpeed: () => this.nextSpeed(), togglePause: () => this.togglePause(),
       toggleBook: () => this.book.toggle(), showUsing: (kind) => this.book.showUsing(kind), menu: () => this.openMenu(),
+      bestiary: () => { openBestiary(this.game.state.wave); },
       lay: (laying) => this.lay(laying), swap: (id) => this.beginSwap(id),
     });
     this.book = createRecipeBook({ state: () => this.game.state, onSelect: (id) => this.select(id) });
@@ -274,6 +275,7 @@ export class App {
     turnLeft: () => this.view.orbit(-0.12, 1), turnRight: () => this.view.orbit(0.12, 1),
     zoomIn: () => this.view.orbit(0, 0.9), zoomOut: () => this.view.orbit(0, 1 / 0.9), home: () => this.view.resetCamera(),
     meter: () => changeSettings({ meter: !settings.meter }),
+    waveInfo: () => changeSettings({ waveInfo: !settings.waveInfo }),
     mute: () => { changeSettings({ muted: !settings.muted }); this.hud.toast(settings.muted ? 'Sound off' : 'Sound on'); },
     back: () => this.escape(),
   };

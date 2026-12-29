@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { ARMOR_NAMES, ARMOR_OF, ATTACK_NAMES, ATTACK_OF, FACTORS, FINAL_COATS, matchOf, type ArmorType, type AttackType } from '../data/armor';
+import { ARMOR_NAMES, ARMOR_OF, FINAL_COATS } from '../data/armor';
 import { BOSS_CONTROL } from '../data/balance';
-import { GEM_NAMES, GEM_TYPES, TOWERS, type GemType } from '../data/towers';
+import { GEM_NAMES, TOWERS, type GemType } from '../data/towers';
 import { GILDED, KIND_INFO, WAVES, type CreepKind as AnyKind, type WildKind as CreepKind, type Wave } from '../data/waves';
 import { Herd } from '../render/creatures';
 import { armorFactor } from '../sim/combat';
 import './bestiaryPage.css';
+import { armour, mark, MARKS } from './creepInfo';
 import { h, markup, openPage } from './dom';
 import { towerIcon } from './icons';
 import { medalTable } from './medals';
@@ -14,20 +15,6 @@ const KINDS = (Object.keys(KIND_INFO) as AnyKind[]).filter((k): k is CreepKind =
 const wavesOf = (kind: CreepKind) => WAVES.flatMap((wave, i) => (wave.kind === kind ? [{ n: i + 1, wave }] : []));
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const whole = (v: number) => v.toLocaleString('en-GB');
-
-/** Marks for the timeline, on a 16 × 16 grid. Each has its own outline, so colour is never needed. */
-const MARKS: Record<CreepKind, { color: string; shape: string }> = {
-  normal: { color: '#cf9d74', shape: '<circle cx="8" cy="8" r="5"/>' },
-  swarm: { color: '#f0806a', shape: '<circle cx="4" cy="5" r="2.2"/><circle cx="12" cy="5" r="2.2"/><circle cx="4" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/>' },
-  fast: { color: '#e6c64f', shape: '<path d="M2 2l6 6-6 6V2zM8 2l6 6-6 6V2z"/>' },
-  armored: { color: '#a9b8c8', shape: '<path d="M2 2h12v6c0 4-3 6-6 7-3-1-6-3-6-7z"/>' },
-  warded: { color: '#6fdcee', shape: '<path fill-rule="evenodd" d="M8 0l7 8-7 8-7-8zM8 5L5.5 8 8 11l2.5-3z"/>' },
-  flying: { color: '#f3e8cc', shape: '<path d="M8 6C6 2 3 1 0 2c0 6 3 9 8 11 5-2 8-5 8-11-3-1-6 0-8 4z"/>' },
-  boss: { color: '#e08cff', shape: '<path d="M1 14V3l4 4 3-6 3 6 4-4v11z"/>' },
-  final: { color: '#ff6f5c', shape: '<path fill-rule="evenodd" d="M8 0l2.5 4.5L16 5l-3 5 1 6-6-3-6 3 1-6-3-5 5.500-.5zM8 5.500L6 8.500l2 2.500 2-2.500z"/>' },
-};
-const mark = (kind: CreepKind, size: number) =>
-  markup(`<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="${MARKS[kind].color}" aria-hidden="true">${MARKS[kind].shape}</svg>`);
 
 interface Advice { gems: GemType[]; why: string }
 
@@ -92,20 +79,6 @@ function advice({ gems, why }: Advice, label?: string) {
   return h('li', { class: label && 'poor' },
     h('span', { class: 'gems' }, ...gems.map((g) => markup(towerIcon(`${g}1`, 20)))),
     h('span', {}, h('b', {}, label ? `${label}: ` : '', gems.map((g) => GEM_NAMES[g]).join(', ')), ` ${why}`));
-}
-
-function attack(rank: keyof typeof FACTORS, type: AttackType) {
-  const gems = GEM_TYPES.filter((g) => ATTACK_OF[g] === type), change = Math.round((FACTORS[rank] - 1) * 100);
-  return h('span', { class: 'attack' }, h('b', {}, ATTACK_NAMES[type]),
-    h('span', { class: 'gems', role: 'img', 'aria-label': gems.map((g) => GEM_NAMES[g]).join(', ') }, ...gems.map((g) => markup(towerIcon(`${g}1`, 20)))),
-    h('span', { class: change > 0 ? 'more' : 'less' }, `${change > 0 ? '+' : '−'}${Math.abs(change)}%`));
-}
-
-function armour(coat: ArmorType, label = 'Armour type') {
-  const match = matchOf(coat)!;
-  const row = (name: string, ...ranks: (keyof typeof FACTORS)[]) => h('li', {}, h('span', { class: 'dim' }, name), ...ranks.map((rank) => attack(rank, match[rank])));
-  return h('ul', { class: 'match' }, h('li', {}, h('span', { class: 'dim' }, label), h('b', {}, ARMOR_NAMES[coat])),
-    row('Weak to', 'weakest', 'weak'), row('Resists', 'firmest', 'firm'));
 }
 
 const armourOf = (kind: CreepKind) =>

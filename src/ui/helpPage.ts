@@ -147,6 +147,7 @@ const wavesOf = (kind: CreepKind) => WAVES.flatMap((w, i) => (w.kind === kind ? 
 function special() {
   const flying = wavesOf('flying'), bosses = wavesOf('boss'), { leak } = WAVES[bosses[0] - 1];
   return section('Special waves',
+    p('Click the name of the wave at the top left, or press O, to see its health, speed and armour, what hurts it most, and which waves come next.'),
     p(b(`${KIND_INFO.flying.name} fly over the maze`), ` in straight lines from checkpoint to checkpoint. They first come in wave ${flying[0]}. Every gem can hit them, so keep some close to those lines.`),
     p(b(`A ${KIND_INFO.boss.name} comes alone`), ` in waves ${bosses.join(', ')}. It feels only ${pct(BOSS_CONTROL)} of slows and stuns, and costs the vault ${leak} HP if it gets through.`),
     p(b(`Every ${GILDED.every}th wave is gilded.`), ` Its creeps have ${pct(GILDED.hp - 1)} more health and carry ${GILDED.bounty} times the gold. Their gilt coat replaces their usual armour type.`),

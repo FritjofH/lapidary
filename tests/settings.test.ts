@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const KEY = 'lapidary.settings';
 const DEFAULTS = {
   sound: 0.6, music: 0.35, muted: false, quality: 'high',
-  showPath: true, screenShake: true, autoStart: false, damageNumbers: true, meter: true,
+  showPath: true, screenShake: true, autoStart: false, damageNumbers: true, meter: true, waveInfo: false,
 };
 
 let store: Map<string, string>;
@@ -30,7 +30,7 @@ describe('loading', () => {
   });
 
   it('reads saved values', async () => {
-    const saved = { sound: 0.1, music: 0, muted: true, quality: 'low', showPath: false, screenShake: false, autoStart: true, damageNumbers: false, meter: true };
+    const saved = { sound: 0.1, music: 0, muted: true, quality: 'low', showPath: false, screenShake: false, autoStart: true, damageNumbers: false, meter: true, waveInfo: false };
     expect((await open(saved)).settings).toEqual(saved);
   });
 
