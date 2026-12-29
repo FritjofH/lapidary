@@ -1,4 +1,4 @@
-import { CASTLE_HP, DOWNGRADE_COST, LEVEL_COST, MAX_MVP, MAX_QUALITY, MAX_WISH, ODDS, REPAIR_HP, repairCost, WISH_CHANCE, wishCost, type Point } from '../data/balance';
+import { DOWNGRADE_COST, LEVEL_COST, MAX_MVP, MAX_QUALITY, MAX_WISH, ODDS, REPAIR_HP, repairCost, WISH_CHANCE, wishCost, type Point } from '../data/balance';
 import { SLATES, type SlateKind } from '../data/slates';
 import { GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/towers';
 import { petrify } from './cells';
@@ -6,6 +6,7 @@ import { canBuild, cellIndex, inside } from './grid';
 import { boardOf } from './makeBoard';
 import { noteGem } from './feats';
 import { ingredients } from './recipes';
+import { gemsLeft, lostGems, perksOf, vaultOf } from './relics';
 import { gemsPerRound, isOwn, ownGems } from './seats';
 import { gemDice, random, STONE, towerById, type GameState, type Tower } from './state';
 import { count } from './tally';
@@ -30,13 +31,13 @@ function wishedGem(s: GameState, target: GemType | SlateKind): GemType {
 }
 
 function rollGem(s: GameState): string {
-  const dice = gemDice(s, ownGems(s).length);
-  const luck = random(dice), any = GEM_TYPES[Math.floor(random(dice) * GEM_TYPES.length)];
+  const dice = gemDice(s, ownGems(s).length), types = gemsLeft(s);
+  const luck = random(dice), any = types[Math.floor(random(dice) * types.length)];
   const granted = s.wish !== null && luck < WISH_CHANCE[s.wish.strength - 1] ? wishedGem(s, s.wish.target) : null;
   let roll = random(dice) * 100;
   const quality = ODDS[s.level - 1].findIndex((p) => (roll -= p) < 0) + 1;
   const better = granted && s.wish!.strength === MAX_WISH ? 1 : 0;
-  const kind = `${granted ?? any}${Math.min(MAX_QUALITY - 1, quality + better)}`;
+  const kind = `${granted ?? any}${Math.min(MAX_QUALITY - 1, quality + better + perksOf(s).quality)}`;
   noteGem(s.feats, kind, s.wave, s.level, quality);
   return kind;
 }
@@ -47,8 +48,14 @@ const heldGem = (s: GameState) => (s.undone?.wave === s.wave ? s.undone.kind : n
 /** Slates do not block the way, but nothing can be built on one. */
 export const canPlace = (s: GameState, x: number, y: number) => (s.slates.some((o) => o.x === x && o.y === y) ? 'occupied' : canBuild(s.cells, x, y, boardOf(s)));
 
-export function place(s: GameState, { x, y }: Point): Outcome {
+function placeRefusal(s: GameState): Outcome {
   if (s.phase !== 'place') return s.phase === 'choose' ? 'Choose a gem to keep first.' : 'You can only place gems between waves.';
+  return s.expedition?.offer ? 'Choose a relic first.' : null;
+}
+
+export function place(s: GameState, { x, y }: Point): Outcome {
+  const early = placeRefusal(s);
+  if (early) return early;
   const error = canPlace(s, x, y);
   if (error) return BUILD_ERRORS[error];
   const tower: Tower = {
@@ -108,7 +115,7 @@ export function keep(s: GameState, id: number): Outcome {
 /** What merging `count` copies gives, or null if this round does not allow it. */
 export function mergeResult(s: GameState, tower: Tower, count: 2 | 4): string | null {
   const gem = TOWERS[tower.kind].gem;
-  if (!isOwn(s, tower) || !gem || gem.quality >= MAX_QUALITY) return null;
+  if (!isOwn(s, tower) || !gem || gem.quality >= MAX_QUALITY || !perksOf(s).merge) return null;
   if (ownGems(s).filter((t) => t.kind === tower.kind).length < count) return null;
   return `${gem.type}${Math.min(MAX_QUALITY, gem.quality + count / 2)}`;
 }
@@ -150,7 +157,7 @@ export function removeStone(s: GameState, { x, y }: Point): Outcome {
 export const isBuilding = (s: GameState) => s.phase === 'place' || s.phase === 'choose' || s.phase === 'ready';
 
 /** Gold for the next level, or null at the top. */
-export const levelCost = (s: GameState): number | null => LEVEL_COST[s.level - 1] ?? null;
+export const levelCost = (s: GameState): number | null => (perksOf(s).odds ? (LEVEL_COST[s.level - 1] ?? null) : null);
 
 export function upgradeOdds(s: GameState): Outcome {
   if (s.phase === 'won' || s.phase === 'lost') return 'The game is over.';
@@ -169,13 +176,20 @@ function pay(s: GameState, cost: number): Outcome {
   return null;
 }
 
-export const canWish = (s: GameState) => s.phase === 'place' && (s.wish?.strength ?? 0) < MAX_WISH && ownGems(s).length === 0 && heldGem(s) === null;
+export const canWish = (s: GameState) => s.phase === 'place' && !s.expedition?.offer && (s.wish?.strength ?? 0) < MAX_WISH && ownGems(s).length === 0 && heldGem(s) === null;
+
+/** False for gems that a relic took away, and for slates that need one. */
+export function canHope(s: GameState, target: GemType | SlateKind): boolean {
+  const lost = lostGems(s);
+  return !(isGem(target) ? [target] : SLATES[target].gems).some((g) => lost.includes(g));
+}
 
 function wishRefusal(s: GameState, target: GemType | SlateKind): Outcome {
   if (s.wish?.strength === MAX_WISH) return 'This wish cannot get stronger.';
   if (!canWish(s)) return 'Wish before you place the first gem of a round.';
   if (s.wish) return s.wish.target === target ? null : 'You already wished for something else this round.';
-  return isGem(target) || Object.hasOwn(SLATES, target) ? null : 'You cannot wish for that.';
+  if (!isGem(target) && !Object.hasOwn(SLATES, target)) return 'You cannot wish for that.';
+  return canHope(s, target) ? null : 'Those gems never come again.';
 }
 
 /** Makes a wish, or strengthens the one already made. */
@@ -197,10 +211,10 @@ export function downgrade(s: GameState, id: number): Outcome {
 
 export function repair(s: GameState): Outcome {
   if (!isBuilding(s)) return 'You can repair the vault between waves.';
-  if (s.castle >= CASTLE_HP) return 'The vault is whole.';
+  if (s.castle >= vaultOf(s)) return 'The vault is whole.';
   const refused = pay(s, repairCost(s.repairs));
   if (refused) return refused;
   s.repairs++;
-  s.castle = Math.min(CASTLE_HP, s.castle + REPAIR_HP);
+  s.castle = Math.min(vaultOf(s), s.castle + REPAIR_HP);
   return null;
 }

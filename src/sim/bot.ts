@@ -1,11 +1,11 @@
 import { RECIPES, TOWERS, type Effect } from '../data/towers';
 import type { Command, Game } from './game';
-import { CASTLE_HP, REPAIR_HP, repairCost, SIZE, swapCost, type Point } from '../data/balance';
-import { slateCost } from '../data/slates';
+import { REPAIR_HP, repairCost, SIZE, swapCost, type Point } from '../data/balance';
 import { CLASSIC, type Board } from './board';
 import { canBuild, cellIndex, inside, isReserved } from './grid';
 import { boardOf } from './makeBoard';
 import { progress, recipesFor } from './recipes';
+import { perksOf, slatePrice, vaultOf } from './relics';
 import { ownGems } from './seats';
 import { isBuilding, levelCost, mergeResult } from './round';
 import { slateOffers, slateSpot } from './slates';
@@ -143,7 +143,7 @@ function busiestCell({ state: s, route }: Game): Point | null {
 
 function layBest(game: Game): Command | null {
   const s = game.state;
-  if (s.level < SLATE_LEVEL || s.gold < slateCost(s.slates.length)) return null;
+  if (s.level < SLATE_LEVEL || s.gold < slatePrice(s)) return null;
   const offer = slateOffers(s).find((o) => o.kind !== 'gale' && o.power >= s.level), cell = offer && busiestCell(game);
   return cell ? { type: 'slate', slate: offer.kind, ...cell } : null;
 }
@@ -154,7 +154,7 @@ const SWAP_GAIN = 1.25;
 /** The swap that brings the strongest towers closest to the most of the walk. */
 function bestSwap({ state: s, route }: Game): Command | null {
   // Better odds are worth more, so those are saved for first.
-  if (levelCost(s) !== null || s.gold < swapCost(s.swaps)) return null;
+  if (!perksOf(s).swap || levelCost(s) !== null || s.gold < swapCost(s.swaps)) return null;
   const spots = s.towers.map((t) => ({ t, worth: power(t.kind), range: Math.max(TOWERS[t.kind].range, 3) }));
   const covers = (range: number, at: Point) => route.filter((p) => Math.hypot(p.x - at.x, p.y - at.y) <= range).length;
   const pairs = spots.flatMap((a, i) => spots.slice(i + 1).map((b) => {
@@ -166,7 +166,7 @@ function bestSwap({ state: s, route }: Game): Command | null {
 }
 
 function spendGold(game: Game): Command | null {
-  const s = game.state, worn = s.castle <= CASTLE_HP - 4 * REPAIR_HP;
+  const s = game.state, worn = s.castle <= vaultOf(s) - 4 * REPAIR_HP;
   return worn && s.gold >= repairCost(s.repairs) ? { type: 'repair' } : bestSwap(game) ?? layBest(game);
 }
 
@@ -174,6 +174,7 @@ function spendGold(game: Game): Command | null {
 export function nextMove(game: Game, style: BotStyle): Command | null {
   const s = game.state;
   if (!isBuilding(s)) return null;
+  if (s.expedition?.offer) return { type: 'relic', relic: s.expedition.offer[0] };
   if (s.gold >= (levelCost(s) ?? Infinity)) return { type: 'upgradeOdds' };
   if (s.phase === 'place') return { type: 'place', ...nextMazeCell(s.cells, s.slates, boardOf(s)) };
   if (s.phase === 'choose') return choose(s, style);

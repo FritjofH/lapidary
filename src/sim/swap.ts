@@ -1,5 +1,6 @@
 import { swapCost } from '../data/balance';
 import { cellIndex } from './grid';
+import { perksOf } from './relics';
 import { isBuilding, type Outcome } from './round';
 import type { GameState, Tower } from './state';
 
@@ -13,6 +14,7 @@ function trade(s: GameState, a: Tower, b: Tower) {
 /** Two towers trade places. The maze stays as it is. */
 export function swap(s: GameState, id: number, other: number): Outcome {
   if (!isBuilding(s)) return 'You can swap towers between waves.';
+  if (!perksOf(s).swap) return 'A relic keeps your towers where they are.';
   const a = kept(s, id), b = kept(s, other), cost = swapCost(s.swaps);
   if (!a || !b || a === b) return 'Pick another tower that you have kept.';
   if (s.gold < cost) return `That costs ${cost} gold.`;

@@ -54,7 +54,7 @@ import { openSettings } from './ui/settingsPage';
 import { openStats } from './ui/statsPage';
 
 const SPEEDS = [1, 2, 4];
-const COMMAND_SOUND = { place: 'place', undo: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place', give: 'keep', raid: 'special', raided: 'boss' } as const;
+const COMMAND_SOUND = { place: 'place', undo: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place', relic: 'level', give: 'keep', raid: 'special', raided: 'boss' } as const;
 
 const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
 

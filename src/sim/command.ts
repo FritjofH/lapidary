@@ -1,4 +1,5 @@
 import { SIZE } from '../data/balance';
+import { isRelic } from '../data/relics';
 import { SLATES } from '../data/slates';
 import { GEM_TYPES, RECIPES } from '../data/towers';
 import type { Command } from './game';
@@ -16,6 +17,7 @@ const SHAPES: { [K in Playable]: Record<Exclude<keyof Extract<Command, { type: K
   swap: { id, other: whole(-1, 1e9) }, slate: { slate: isSlate, x: cell, y: cell }, moveSlate: { id, x: cell, y: cell },
   wish: { target: (v) => isSlate(v) || (GEM_TYPES as readonly unknown[]).includes(v) },
   give: { seat: whole(0, 3), gold: whole(1, 1e6) },
+  relic: { relic: isRelic },
   undo: {}, upgradeOdds: {}, repair: {}, endless: {}, startWave: {},
 };
 

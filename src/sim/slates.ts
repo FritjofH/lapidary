@@ -1,8 +1,9 @@
-import { SLATE_GAP, SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
+import { SLATE_GAP, SLATE_KINDS, SLATES, type SlateKind } from '../data/slates';
 import { TOWERS, type GemType } from '../data/towers';
 import { hypot } from './exact';
 import { cellIndex, inside, isReserved } from './grid';
 import { boardOf } from './makeBoard';
+import { slatePrice } from './relics';
 import { isBuilding, type Outcome } from './round';
 import type { GameState, Slate } from './state';
 
@@ -33,7 +34,7 @@ export function slateSpot(s: GameState, x: number, y: number, moving?: Slate): O
 }
 
 export function laySlate(s: GameState, kind: SlateKind, x: number, y: number): Outcome {
-  const offer = slateOffers(s).find((o) => o.kind === kind), cost = slateCost(s.slates.length);
+  const offer = slateOffers(s).find((o) => o.kind === kind), cost = slatePrice(s);
   if (!offer) return 'This round left no gems for that slate.';
   if (s.gold < cost) return `That costs ${cost} gold.`;
   const refused = slateSpot(s, x, y);

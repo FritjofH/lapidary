@@ -1,15 +1,17 @@
-import { CASTLE_HP, MAX_MVP, medalFor, MEDALS, TESTS, type Point } from '../data/balance';
+import { MAX_MVP, medalFor, MEDALS, TESTS, type Point } from '../data/balance';
 import type { Difficulty } from '../data/difficulty';
 import type { PackId } from '../data/raids';
+import type { RelicId } from '../data/relics';
 import type { SlateKind } from '../data/slates';
 import type { GemType } from '../data/towers';
-import { extraAfter, isWild, waveFor, WAVES, type Wave } from '../data/waves';
+import { isWild, WAVES, type Wave } from '../data/waves';
 import { Combat } from './combat';
 import { noteWave } from './feats';
 import { emptyCells } from './board';
 import { findRoute, Track } from './grid';
 import { boardOf } from './makeBoard';
 import { raid, raided, takeRaids } from './raids';
+import { extraIn, offerAfter, perksOf, takeRelic, vaultOf, waveIn } from './relics';
 import { combine, downgrade, keep, merge, place, removeStone, repair, undo, upgradeOdds, isBuilding, wish, type Outcome } from './round';
 import { as, clearScraps, earn, everyoneIsReady, finishRound, give, openSeats, players, setPhase, setReady, sit, sitsHere, standUp } from './seats';
 import { laySlate, moveSlate } from './slates';
@@ -31,6 +33,8 @@ export type Command =
   | { type: 'swap'; id: number; other: number }
   | { type: 'slate'; slate: SlateKind; x: number; y: number }
   | { type: 'moveSlate'; id: number; x: number; y: number }
+  /** Only in an expedition: one of the relics on offer. */
+  | { type: 'relic'; relic: RelicId }
   /** Only in a game together: gold for another player. */
   | { type: 'give'; seat: number; gold: number }
   /** Only in a race: this player sent an attack, or gets one. `n` counts the attacks of the race. */
@@ -60,6 +64,7 @@ const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: E
   swap: (s, c) => swap(s, c.id, c.other),
   slate: (s, c) => laySlate(s, c.slate, c.x, c.y),
   moveSlate: (s, c) => moveSlate(s, c.id, c.x, c.y),
+  relic: (s, c) => takeRelic(s, c.relic),
   give: (s, c) => give(s, c.seat, c.gold),
   raid, raided,
 };
@@ -79,7 +84,7 @@ export class Game {
 
   /** A game alone on a new board. The same `board` number is the same board, whatever gems come. */
   static expedition(seed: number, difficulty: Difficulty, board: number) {
-    const state: GameState = { ...newState(seed, difficulty), expedition: { board } };
+    const state: GameState = { ...newState(seed, difficulty), expedition: { board, relics: [], offer: null } };
     state.cells = emptyCells(boardOf(state));
     return new Game(seed, state);
   }
@@ -142,7 +147,7 @@ export class Game {
 
   private beginWave() {
     const s = this.state;
-    this.combat = new Combat(s, waveFor(s.wave, s.difficulty, players(s)), new Track(this.route), takeRaids(s));
+    this.combat = new Combat(s, waveIn(s, s.wave, players(s)), new Track(this.route), takeRaids(s));
     clearScraps(s);
     this.leaksBefore = s.leaks;
     setPhase(s, 'wave');
@@ -156,7 +161,7 @@ export class Game {
   }
 
   /** What is being fought, or comes next. */
-  get wave(): Wave { return this.state.phase === 'wave' && this.combat ? this.combat.wave : waveFor(this.state.wave, this.state.difficulty, players(this.state)); }
+  get wave(): Wave { return this.state.phase === 'wave' && this.combat ? this.combat.wave : waveIn(this.state, this.state.wave, players(this.state)); }
 
   /** The kind of a fight that is not a wave of its own, while it lasts. */
   get extra() { const { kind } = this.wave; return isWild(kind) ? null : kind; }
@@ -165,7 +170,7 @@ export class Game {
   get testing() { return this.extra === 'test'; }
 
   private endWave() {
-    const s = this.state, { extra } = this, next = extra ? null : extraAfter(s.wave, s.difficulty, players(s));
+    const s = this.state, { extra } = this, next = extra ? null : extraIn(s, s.wave, players(s));
     if (extra === 'test') this.scoreTest(this.combat!);
     else if (!extra) this.award();
     if (next) this.combat = new Combat(s, next, new Track(this.route));
@@ -183,7 +188,7 @@ export class Game {
   private award() {
     const s = this.state;
     const mvp = s.towers.reduce<Tower | null>((best, t) => (t.waveDamage > (best?.waveDamage ?? 0) ? t : best), null);
-    if (mvp) mvp.mvp = Math.min(MAX_MVP, mvp.mvp + 1);
+    if (mvp && perksOf(s).mvp) mvp.mvp = Math.min(MAX_MVP, mvp.mvp + 1);
     this.lastMvp = mvp?.id ?? null;
     noteWave(s.feats, s.wave, s.leaks > this.leaksBefore, mvp);
   }
@@ -191,8 +196,9 @@ export class Game {
   private advance() {
     const s = this.state;
     for (const t of s.towers) t.cooldown = 0;
-    s.castle = Math.min(s.castle, CASTLE_HP);
+    s.castle = Math.min(s.castle, vaultOf(s));
     if (s.wave === WAVES.length) { setPhase(s, 'won'); return; }
+    if (s.expedition) s.expedition.offer = offerAfter(s, s.wave);
     s.wave++;
     setPhase(s, 'place');
   }

@@ -1,6 +1,7 @@
 import { isTape, type Tape } from './net/scores';
 import { CASTLE_HP, MAX_MVP, MAX_WISH, ODDS, SIZE } from './data/balance';
 import { DIFFICULTIES, DIFFICULTY_ORDER, type Difficulty } from './data/difficulty';
+import { isRelic } from './data/relics';
 import { SLATES } from './data/slates';
 import { GEM_TYPES, TOWERS } from './data/towers';
 import { WAVES } from './data/waves';
@@ -42,8 +43,9 @@ const WISH_SHAPE: Record<string, Check> = {
 };
 const isNote = (amount: string): Check => (v) => v === null || matches(v, { kind: TOWER_SHAPE.kind, wave: whole(1), [amount]: positive });
 const FEATS_SHAPE: Record<string, Check> = { strike: isNote('amount'), luck: isNote('chance'), clean: whole(0), cleanest: whole(0) };
-const EXPEDITION_SHAPE: Record<string, Check> = { board: whole(0, 0xffffffff) };
 const listOf = (ok: Check): Check => (v) => Array.isArray(v) && v.every(ok);
+const relicList: Check = (v) => listOf(isRelic)(v) && new Set(v as string[]).size === (v as string[]).length;
+const EXPEDITION_SHAPE: Record<string, Check> = { board: whole(0, 0xffffffff), relics: relicList, offer: (v) => v === null || relicList(v) };
 const isDifficulty: Check = (v) => typeof v === 'string' && Object.hasOwn(DIFFICULTIES, v);
 
 /** Far beyond what any vault can hold in endless mode. */

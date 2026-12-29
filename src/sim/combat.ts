@@ -1,10 +1,12 @@
 import { BOSS_CONTROL, killBonus, MAX_MVP, MAX_SLOW, MVP_AURA, MVP_DAMAGE, TICK, type Point } from '../data/balance';
 import { attackOf, FINAL_COATS, typeFactor, type ArmorType } from '../data/armor';
+import { LONE, PLAIN, type Perks } from '../data/relics';
 import { slateDef } from '../data/slates';
 import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } from '../data/towers';
 import { PACKRAT, type CreepKind, type Wave } from '../data/waves';
 import type { Track } from './grid';
 import { boardOf } from './makeBoard';
+import { perksOf } from './relics';
 import { hypot, power } from './exact';
 import { earn } from './seats';
 import { random, type GameState, type Slate, type Tower } from './state';
@@ -58,6 +60,8 @@ export interface Fighter {
   damage: number;
   /** Multiplier on all damage, from auras and MVP stacks. */
   boost: number;
+  /** The same for poison, burn and lightning. */
+  magic: number;
   interval: number;
   range: number;
   crits: { chance: number; mult: number }[];
@@ -84,7 +88,7 @@ const control = (c: Creep) => (isHuge(c) ? BOSS_CONTROL : 1);
 const distance = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
 
 /** Strongest aura of each kind wins; auras of one kind do not add up. */
-export function buildFighters(towers: readonly Tower[], slates: readonly Slate[] = []): Fighter[] {
+export function buildFighters(towers: readonly Tower[], slates: readonly Slate[] = [], perks: Perks = PLAIN): Fighter[] {
   const sources = [...towers.map((t) => ({ at: t, def: TOWERS[t.kind] })), ...slates.map((o) => ({ at: o, def: slateDef(o.kind, o.power) }))];
   const best = (t: Tower, stat: AuraStat) => {
     let amount = 0;
@@ -93,18 +97,21 @@ export function buildFighters(towers: readonly Tower[], slates: readonly Slate[]
         if (e.stat === stat && distance(at, t) <= e.radius) amount = Math.max(amount, e.amount);
     return amount;
   };
+  const isLone = (t: Tower) => !towers.some((o) => o !== t && distance(o, t) <= LONE);
   return towers.map((tower) => {
     const def = TOWERS[tower.kind];
     const nearMaster = towers.some((o) => o !== tower && o.mvp >= MAX_MVP && distance(o, tower) <= MVP_AURA.radius);
     const crits = all(def, 'crit').map(({ chance, mult }) => ({ chance, mult }));
     const critAura = best(tower, 'crit');
     if (critAura > 0) crits.push({ chance: critAura, mult: 2 });
-    const boost = 1 + best(tower, 'damage') + tower.mvp * MVP_DAMAGE + killBonus(tower.kills) + (nearMaster ? MVP_AURA.amount : 0);
+    const boost = 1 + best(tower, 'damage') + tower.mvp * MVP_DAMAGE + killBonus(tower.kills) * perks.kills + (nearMaster ? MVP_AURA.amount : 0);
+    const place = perks.lone === 0 ? 1 : isLone(tower) ? 1 + perks.lone : perks.crowd;
     return {
       tower, def, crits, boost,
-      damage: def.damage * boost,
-      interval: def.rate / (1 + best(tower, 'speed')),
-      range: def.range + best(tower, 'range'),
+      magic: boost * place * perks.magic,
+      damage: def.damage * boost * place * perks.hits,
+      interval: def.rate / (1 + best(tower, 'speed')) / perks.haste,
+      range: def.range + best(tower, 'range') + perks.range,
     };
   });
 }
@@ -115,8 +122,8 @@ function poison(c: Creep, dps: number, by: Fighter) {
   if (strengthen(c.poison, dps, POISON_TIME)) c.poison.by = by;
 }
 
-const slateFighter = (tower: Slate): Fighter =>
-  ({ tower, def: slateDef(tower.kind, tower.power), damage: 0, boost: 1, interval: 1, range: 0, crits: [] });
+const slateFighter = (tower: Slate, { magic }: Perks): Fighter =>
+  ({ tower, def: slateDef(tower.kind, tower.power), damage: 0, boost: 1, magic, interval: 1, range: 0, crits: [] });
 
 /** Physical damage multiplier. Armour below zero adds damage, up to double. */
 export const armorFactor = (armor: number) => (armor >= 0 ? 1 / (1 + 0.06 * armor) : 2 - power(0.94, -armor));
@@ -127,7 +134,7 @@ export const speedNow = (c: Creep) => (c.stun > 0 ? 0 : c.speed * (1 - slowNow(c
 export const armorNow = (c: Creep) => c.armor - c.shred.value - c.curse.armor;
 export const magicNow = (c: Pick<Creep, 'magic' | 'curse'>) => Math.max(-0.5, c.magic - c.curse.magic);
 export const magicDamage = (f: Fighter, c: Pick<Creep, 'magic' | 'curse' | 'coat'>, damage: number) =>
-  damage * f.boost * typeFactor(attackOf(f.def), c.coat) * (1 - magicNow(c));
+  damage * f.magic * typeFactor(attackOf(f.def), c.coat) * (1 - magicNow(c));
 
 /** Seconds until the first attackers come, so that not everybody enters at once. */
 const RAID_GAP = 1.4;
@@ -153,9 +160,10 @@ export class Combat {
 
   constructor(private readonly state: GameState, readonly wave: Wave, readonly ground: Track, raids: readonly Wave[] = []) {
     this.troops = [wave, ...raids].map((w, i) => ({ wave: w, left: w.count, wait: i * RAID_GAP }));
-    this.fighters = buildFighters(state.towers, state.slates);
+    const perks = perksOf(state);
+    this.fighters = buildFighters(state.towers, state.slates, perks);
     this.sky = boardOf(state).air;
-    this.traps = state.slates.map(slateFighter);
+    this.traps = state.slates.map((o) => slateFighter(o, perks));
     const all = [...this.fighters, ...this.traps];
     this.cursers = all.filter((f) => find(f.def, 'curse'));
     this.burners = all.filter((f) => find(f.def, 'burn'));

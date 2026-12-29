@@ -1,4 +1,4 @@
-import { CASTLE_HP, MAX_MVP } from '../data/balance';
+import { MAX_MVP } from '../data/balance';
 import { TOWERS } from '../data/towers';
 import type { Creep } from './combat';
 import type { Game } from './game';
@@ -6,6 +6,7 @@ import { emptyCells, type Board } from './board';
 import { findRoute, cellIndex } from './grid';
 import { boardOf } from './makeBoard';
 import { slateSpot } from './slates';
+import { vaultOf } from './relics';
 import { allSeats, gemsPerRound } from './seats';
 import { STONE, type GameState, type Phase } from './state';
 
@@ -56,7 +57,7 @@ export function brokenRules(game: Game): string[] {
 
   rule(findRoute(s.cells, board) !== null, 'the path is sealed');
   rule(s.castle >= 0 && Number.isFinite(s.castle), `castle is ${s.castle}`);
-  rule(s.phase === 'wave' || s.castle <= CASTLE_HP, `castle is over full: ${s.castle}`);
+  rule(s.phase === 'wave' || s.castle <= vaultOf(s), `castle is over full: ${s.castle}`);
   rule((s.phase === 'lost') === (s.castle === 0), `phase ${s.phase} with castle ${s.castle}`);
   rule(new Set(s.towers.map((t) => t.id)).size === s.towers.length, 'two towers share an id');
   rule(s.cells.filter((c) => c > 0).length === s.towers.length, 'a cell points to a tower that is gone');

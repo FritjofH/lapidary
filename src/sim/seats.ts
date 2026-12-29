@@ -1,5 +1,6 @@
 import { GEMS_PER_ROUND } from '../data/balance';
 import { petrify } from './cells';
+import { perksOf } from './relics';
 import type { GameState, Phase, Seat, Tower } from './state';
 
 /**
@@ -14,7 +15,7 @@ export function openSeats(s: GameState, players: number) {
 /** How many play, without those who left. */
 export const players = (s: GameState) => Math.max(1, s.seats?.filter((seat) => !seat.left).length ?? 1);
 export const sitsHere = (s: GameState, seat: number) => s.seats?.[seat]?.left === false;
-export const gemsPerRound = (s: GameState) => GEMS_PER_ROUND[players(s) - 1];
+export const gemsPerRound = (s: GameState) => GEMS_PER_ROUND[players(s) - 1] + perksOf(s).gems;
 
 /** Gems of this round that belong to the player who sits. */
 export const isOwn = (s: GameState, t: Tower) => t.fresh && (t.owner ?? 0) === (s.at ?? 0);
