@@ -1,6 +1,6 @@
 export type KeyAction =
   | 'start' | 'keep' | 'merge' | 'combine' | 'odds' | 'remove' | 'next' | 'foe' | 'act' | 'left' | 'right' | 'up' | 'down'
-  | 'turnLeft' | 'turnRight' | 'zoomIn' | 'zoomOut' | 'home' | 'book' | 'wish' | 'downgrade' | 'repair' | 'swap' | 'slate' | 'meter' | 'waveInfo' | 'help' | 'pause' | 'speed' | 'mute' | 'back';
+  | 'ping' | 'raid' | 'turnLeft' | 'turnRight' | 'zoomIn' | 'zoomOut' | 'home' | 'book' | 'wish' | 'downgrade' | 'repair' | 'swap' | 'slate' | 'meter' | 'waveInfo' | 'help' | 'pause' | 'speed' | 'mute' | 'back';
 
 /** One place for every key: the game reads `codes`, the settings page shows `label` and `text`. */
 export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: string; text: string }[] = [
@@ -28,6 +28,8 @@ export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: s
   { action: 'waveInfo', codes: ['KeyO'], label: 'O', text: 'Show or hide what the wave is like' },
   { action: 'book', codes: ['KeyB'], label: 'B', text: 'Recipe book' },
   { action: 'help', codes: ['KeyH', 'F1'], label: 'H', text: 'How to play' },
+  { action: 'ping', codes: ['KeyY'], label: 'Y', text: 'Point something out to your team' },
+  { action: 'raid', codes: ['KeyZ'], label: 'Z', text: 'Choose an attack in a race' },
   { action: 'turnLeft', codes: ['KeyQ'], label: 'Q', text: 'Turn the camera' },
   { action: 'turnRight', codes: ['KeyE'], label: 'E', text: 'Turn the camera' },
   { action: 'zoomIn', codes: [], char: '+', label: '+', text: 'Zoom' },

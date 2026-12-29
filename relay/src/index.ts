@@ -12,8 +12,11 @@ const DAY = 24 * 60 * 60 * 1000;
 const RATE = 20, BURST = 60;
 /** The same for reports of where they point, which the page sends five times a second. */
 const POINTS = 8, POINT_BURST = 30;
+/** Pings make a sound for everyone. The page sends no more than one a second. */
+const PINGS = 1, PING_BURST = 10;
 /** Connections to one room, also those that have not said who they are. */
 const MOST_SOCKETS = 12, HELLO_MS = 10_000;
+type Allowance = 'point' | 'ping' | 'rest';
 /** What a connection remembers while the room sleeps. */
 interface Tag { key: string | null; since: number }
 const tagOf = (ws: WebSocket) => ws.deserializeAttachment() as Tag;
@@ -25,7 +28,7 @@ const dice = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 export class GameRoom extends DurableObject<Env> {
   private room: Room | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
-  private readonly allowance = new Map<WebSocket, { points: Bucket; rest: Bucket }>();
+  private readonly allowance = new Map<WebSocket, Record<Allowance, Bucket>>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -89,7 +92,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   override webSocketMessage(ws: WebSocket, text: string | ArrayBuffer) {
-    const message = readMessage(text), allowed = this.allowed(ws, message?.t === 'point' ? 'points' : 'rest');
+    const message = readMessage(text), allowed = this.allowed(ws, message?.t === 'point' || message?.t === 'ping' ? message.t : 'rest');
     const understood = allowed && message && this.take(ws, message);
     if (!understood) ws.close(1008, 'Not understood');
   }
@@ -128,8 +131,8 @@ export class GameRoom extends DurableObject<Env> {
     }
   }
 
-  private allowed(ws: WebSocket, kind: 'points' | 'rest') {
-    const buckets = this.allowance.get(ws) ?? { points: new Bucket(POINTS, POINT_BURST), rest: new Bucket(RATE, BURST) };
+  private allowed(ws: WebSocket, kind: Allowance) {
+    const buckets = this.allowance.get(ws) ?? { point: new Bucket(POINTS, POINT_BURST), ping: new Bucket(PINGS, PING_BURST), rest: new Bucket(RATE, BURST) };
     this.allowance.set(ws, buckets);
     return buckets[kind].take();
   }
@@ -196,11 +199,11 @@ async function toplist(url: URL, env: Env): Promise<Response> {
 async function createRoom(request: Request, env: Env): Promise<Response> {
   const refused = await heavy(request, env, LONGEST_REQUEST);
   if (refused) return refused;
-  const body: unknown = await request.json().catch(() => null), { mode, difficulty } = (body ?? {}) as Record<string, unknown>;
+  const body: unknown = await request.json().catch(() => null), { mode, difficulty, attacks } = (body ?? {}) as Record<string, unknown>;
   if (!isMode(mode) || !isDifficulty(difficulty)) return new Response('Bad request', { status: 400 });
   for (let tries = 0; tries < 5; tries++) {
     const code = makeCode(dice);
-    if (await roomOf(env, code).create(code, mode, difficulty, Math.floor(dice() * 2 ** 32))) return Response.json({ code });
+    if (await roomOf(env, code).create(code, { mode, difficulty, attacks: attacks === true }, Math.floor(dice() * 2 ** 32))) return Response.json({ code });
   }
   return new Response('No free code', { status: 503 });
 }

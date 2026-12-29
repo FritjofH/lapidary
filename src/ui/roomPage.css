@@ -10,3 +10,7 @@
 .together output { font: 400 38px/1 var(--display); color: var(--brass); letter-spacing: 1px; user-select: all; }
 .together .players { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .together .players li { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-radius: 6px; background: var(--raised); }
+.together .attacks { display: flex; gap: 10px; align-items: start; padding: 0 14px; }
+.together .attacks[hidden] { display: none; }
+.together .attacks input { flex: none; width: 20px; height: 20px; margin: 4px 0 0; accent-color: var(--brass); }
+.together .attacks span { display: grid; gap: 2px; }

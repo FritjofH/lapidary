@@ -3,7 +3,7 @@ import { anyNote, between, type Instrument, note, type Tone } from './instrument
 
 export type SoundName =
   | 'place' | 'keep' | 'merge' | 'special' | 'refuse' | 'wave' | 'boss' | 'death' | 'fall' | 'shed'
-  | 'bolt' | 'leak' | 'mend' | 'win' | 'lose' | 'level' | 'click';
+  | 'bolt' | 'leak' | 'mend' | 'win' | 'lose' | 'level' | 'click' | 'ping';
 
 const run = (i: Instrument, steps: number[], gap: number, tone: Tone) =>
   steps.forEach((step, n) => i.glass(note(step), { ...tone, at: n * gap }));
@@ -14,6 +14,7 @@ const crumble = (i: Instrument, pitches: number[], gap: number, tone: Tone) =>
 
 export const SOUNDS: Record<SoundName, (i: Instrument) => void> = {
   click: (i) => i.glass(note(15), { gain: 0.18, decay: 0.12 }),
+  ping: (i) => run(i, [15, 20], 0.1, { gain: 0.2, decay: 0.6 }),
   place: (i) => { i.stone(130, { gain: 0.65 }); i.glass(anyNote(10, 14), { at: 0.03, gain: 0.07, decay: 0.5 }); },
   keep: (i) => run(i, [10, 13], 0.09, { gain: 0.16, decay: 1 }),
   merge: (i) => { i.stone(110, { gain: 0.25 }); run(i, [8, 10, 13, 15], 0.07, { gain: 0.15, decay: 1.2 }); },

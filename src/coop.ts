@@ -1,11 +1,12 @@
 import type { Link } from './net/link';
 import { Lockstep, type Absence } from './net/lockstep';
-import type { Player, RoomInfo } from './net/messages';
+import type { PingKind, Player, RoomInfo, Spot } from './net/messages';
 import { comings, sayWhatHappened } from './net/news';
 import { PointerReporter } from './net/pointer';
 import { settings } from './settings';
 import { Game, type Command } from './sim/game';
 import { leaveRoom } from './ui/roomPage';
+import { Pings } from './ui/pings';
 import { Pointers } from './ui/pointers';
 import { TeamPanel } from './ui/teamPanel';
 
@@ -20,13 +21,20 @@ export interface CoopActions {
   mine(c: Command, error: string | null): void;
   /** Somebody else's move was carried out. `news` is a line about it, when it matters to all. */
   theirs(c: Command | null, news: string | null): void;
+  /** Somebody pointed something out. */
+  pinged(): void;
   say(text: string, tone?: 'bad'): void;
 }
+
+/** Milliseconds between two pings of one player. The relay allows no more either. */
+const PING_EVERY = 1000;
 
 /** One player's side of a game together. */
 export class Coop {
   readonly panel: TeamPanel;
   readonly pointers = new Pointers();
+  readonly pings = new Pings();
+  private pinged = -Infinity;
   private readonly reporter: PointerReporter;
   private players: readonly Player[];
   private readonly copy: Lockstep;
@@ -46,6 +54,7 @@ export class Coop {
     link.listener = {
       room: (room) => this.look(room),
       point: (seat, at) => this.pointers.hear(seat, at, this.players[seat].name),
+      ping: (seat, at, kind) => this.showPing(seat, at, kind),
       moves: (list, tick) => { if (!this.copy.hear(list, tick)) link.again(); this.hurry(); },
       tick: (tick) => { this.copy.clock(tick); this.hurry(); },
       again: () => { this.copy.rebuild(); on.say('Your game was out of step, and has been put right.'); },
@@ -71,6 +80,21 @@ export class Coop {
   point(at: { x: number; y: number } | null, dt: number, toScreen: (x: number, y: number) => { x: number; y: number }) {
     if (this.players.some((p) => p.here && p.seat !== this.link.you)) this.reporter.update(at, dt);
     this.pointers.update(dt, toScreen, settings.pointers);
+    this.pings.update(dt, toScreen, settings.pointers);
+  }
+
+  /** Says something about a place, at most once a second. */
+  ping({ x, y }: { x: number; y: number }, kind: PingKind) {
+    const now = performance.now(), at: Spot = [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+    if (now - this.pinged < PING_EVERY) return;
+    this.pinged = now;
+    this.send({ t: 'ping', at, kind });
+    this.showPing(this.link.you, at, kind);
+  }
+
+  private showPing(seat: number, at: Spot, kind: PingKind) {
+    this.pings.show(seat, at, this.players[seat].name, kind);
+    if (settings.pointers) this.on.pinged();
   }
 
   private look({ players }: RoomInfo) {
@@ -109,5 +133,6 @@ export class Coop {
     leaveRoom(this.link);
     this.panel.root.remove();
     this.pointers.root.remove();
+    this.pings.root.remove();
   }
 }

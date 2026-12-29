@@ -1,11 +1,13 @@
 import { CASTLE_HP, MAX_MVP, medalFor, MEDALS, TESTS, type Point } from '../data/balance';
 import type { Difficulty } from '../data/difficulty';
+import type { PackId } from '../data/raids';
 import type { SlateKind } from '../data/slates';
 import type { GemType } from '../data/towers';
 import { extraAfter, isWild, waveFor, WAVES, type Wave } from '../data/waves';
 import { Combat } from './combat';
 import { noteWave } from './feats';
 import { findRoute, Track } from './grid';
+import { raid, raided, takeRaids } from './raids';
 import { combine, downgrade, keep, merge, place, removeStone, repair, upgradeOdds, isBuilding, wish, type Outcome } from './round';
 import { as, clearScraps, earn, everyoneIsReady, finishRound, give, openSeats, players, setPhase, setReady, sit, sitsHere, standUp } from './seats';
 import { laySlate, moveSlate } from './slates';
@@ -28,6 +30,9 @@ export type Command =
   | { type: 'moveSlate'; id: number; x: number; y: number }
   /** Only in a game together: gold for another player. */
   | { type: 'give'; seat: number; gold: number }
+  /** Only in a race: this player sent an attack, or gets one. `n` counts the attacks of the race. */
+  | { type: 'raid'; n: number; pack: PackId }
+  | { type: 'raided'; n: number; from: number; pack: PackId; wave: number }
   | { type: 'startWave' };
 
 function goEndless(s: GameState): Outcome {
@@ -53,6 +58,7 @@ const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: E
   slate: (s, c) => laySlate(s, c.slate, c.x, c.y),
   moveSlate: (s, c) => moveSlate(s, c.id, c.x, c.y),
   give: (s, c) => give(s, c.seat, c.gold),
+  raid, raided,
 };
 
 /** The whole game without any graphics. Everything a player does goes through `dispatch`. */
@@ -124,7 +130,7 @@ export class Game {
 
   private beginWave() {
     const s = this.state;
-    this.combat = new Combat(s, waveFor(s.wave, s.difficulty, players(s)), new Track(this.route));
+    this.combat = new Combat(s, waveFor(s.wave, s.difficulty, players(s)), new Track(this.route), takeRaids(s));
     clearScraps(s);
     this.leaksBefore = s.leaks;
     setPhase(s, 'wave');

@@ -1,8 +1,9 @@
 import { SIZE } from '../data/balance';
 import { DIFFICULTIES, type Difficulty } from '../data/difficulty';
+import { isPack, type PackId } from '../data/raids';
 
 /** Raise this when two versions can no longer play together: other messages, or other rules of the game. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 export const MOST_PLAYERS = 4;
 export const NAME = { shortest: 3, longest: 8 };
 
@@ -12,7 +13,12 @@ export interface Score { wave: number; castle: number; kills: number; damage: nu
 export interface Player { seat: number; name: string; here: boolean; /** Gone for good. */ left: boolean; score: Score | null }
 /** A place on the board, in cells. */
 export type Spot = [x: number, y: number];
-export interface RoomInfo { code: string; mode: Mode; difficulty: Difficulty; seed: number; started: boolean; players: Player[]; speed: number; paused: boolean }
+/** What a ping can say about a place. */
+export const PING_KINDS = ['build', 'open', 'keep', 'look'] as const;
+export type PingKind = (typeof PING_KINDS)[number];
+
+/** `attacks`: a race in which players can send creatures at each other. */
+export interface RoomInfo { code: string; mode: Mode; attacks: boolean; difficulty: Difficulty; seed: number; started: boolean; players: Player[]; speed: number; paused: boolean }
 
 /** A move of the game. The relay passes it on without looking inside. */
 export type Move = { type: string };
@@ -40,6 +46,10 @@ export type ToRelay =
   | { t: 'rest'; wave: number; print: string }
   /** Where this player points, or null when that is not at the board. */
   | { t: 'point'; at: Spot | null }
+  /** Says something about a place, for a moment. */
+  | { t: 'ping'; at: Spot; kind: PingKind }
+  /** Asks for an attack. It happens when the relay tells everyone about it. */
+  | { t: 'raid'; to: number; pack: PackId }
   | { t: 'leave' };
 
 export type FromRelay =
@@ -47,6 +57,7 @@ export type FromRelay =
   | { t: 'moves'; list: Stamped[]; tick: number }
   | { t: 'tick'; tick: number }
   | { t: 'point'; seat: number; at: Spot | null }
+  | { t: 'ping'; seat: number; at: Spot; kind: PingKind }
   /** This copy went its own way: build it again from the moves. */
   | { t: 'again' }
   | { t: 'no'; why: string };
@@ -68,15 +79,19 @@ const SCORE: Record<string, Check> = {
 
 const onBoard: Check = (v) => Number.isFinite(v) && (v as number) >= -1 && (v as number) <= SIZE;
 
+const isSpot: Check = (v) => Array.isArray(v) && v.length === 2 && v.every(onBoard);
+const seat = whole(0, MOST_PLAYERS - 1);
+
 const SHAPES: Record<ToRelay['t'], Record<string, Check>> = {
   hello: { v: whole(0, FAR), name: isName, key: (v) => typeof v === 'string' && /^[\w-]{16,64}$/.test(v), spare: (v) => typeof v === 'boolean', moves: whole(0, FAR), tick: whole(0, FAR) },
   start: {}, leave: {},
-  remove: { seat: whole(0, MOST_PLAYERS - 1) }, skip: { seat: whole(0, MOST_PLAYERS - 1) },
+  remove: { seat }, skip: { seat }, raid: { to: seat, pack: isPack },
   move: { move: (v) => matches(v, { type: (t) => typeof t === 'string' && t !== SKIP && t !== LEFT }) },
   score: { score: (v) => matches(v, SCORE) },
   pace: { speed: whole(1, 8), paused: (v) => typeof v === 'boolean' },
   running: { wave },
-  point: { at: (v) => v === null || (Array.isArray(v) && v.length === 2 && v.every(onBoard)) },
+  point: { at: (v) => v === null || isSpot(v) },
+  ping: { at: isSpot, kind: (v) => (PING_KINDS as readonly unknown[]).includes(v) },
   rest: { wave, print: (v) => typeof v === 'string' && v.length <= 16 },
 };
 

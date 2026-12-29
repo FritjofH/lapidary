@@ -19,7 +19,7 @@ function brokenHands(s: GameState): string[] {
   const allowed: Partial<Record<Phase, [number, number]>> = { choose: [least, all], place: [0, all - 1] };
   const fits = ({ fresh, phase }: { fresh: number; phase: Phase }) => { const [min, max] = allowed[phase] ?? [0, 0]; return fresh >= min && fresh <= max; };
   return [
-    ...hands.filter(({ gold }) => !(gold >= 0 && Number.isFinite(gold))).map(({ gold }) => `gold is ${gold}`),
+    ...hands.filter(({ gold }) => !((gold >= 0 || s.raids) && Number.isFinite(gold))).map(({ gold }) => `gold is ${gold}`),
     ...rounds(s).filter((r) => !fits(r)).map(({ fresh, phase }) => `${fresh} new gems in phase ${phase}`),
   ];
 }

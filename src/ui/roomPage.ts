@@ -13,6 +13,8 @@ const MODES: { mode: Mode; name: string; hint: string }[] = [
   { mode: 'coop', name: 'Together', hint: 'One maze and one vault for all. Everyone has gems, gold and odds of their own, against tougher creatures.' },
 ];
 
+const ATTACKS_HINT = 'Pay gold to send extra creatures at each other. These races are not on the toplist.';
+
 /** The address that brings a friend straight to a room. */
 export const inviteLink = (code: string) => `${location.origin}${location.pathname}#${code}`;
 export const invitedTo = () => readCode(location.hash);
@@ -36,9 +38,11 @@ function copyButton(text: string) {
 function lobby(room: RoomInfo, you: number, link: Link) {
   const start = () => link.send({ t: 'start' }), remove = (seat: number) => h('button', { type: 'button', onclick: () => link.send({ t: 'remove', seat }) }, 'Remove');
   const { players } = room, alone = players.length < 2, { name } = MODES.find((m) => m.mode === room.mode)!;
+  const kind = room.attacks ? `${name} with attacks` : name;
   return [
     h('div', { class: 'code' }, h('small', {}, 'Tell your friends this code'), h('output', {}, room.code), copyButton(inviteLink(room.code))),
-    h('p', {}, `${name} · ${DIFFICULTIES[room.difficulty].name}`),
+    h('p', {}, `${kind} · ${DIFFICULTIES[room.difficulty].name}`),
+    room.attacks ? h('p', { class: 'dim' }, ATTACKS_HINT) : '',
     h('ol', { class: 'players', 'aria-label': 'Players' }, ...players.map((p) => h('li', {}, h('b', {}, p.name), p.seat === you ? h('small', {}, 'You') : you === 0 && remove(p.seat)))),
     you === 0
       ? h('button', { class: 'primary', type: 'button', disabled: alone, onclick: start }, alone ? 'Waiting for someone to join' : `Start with ${players.length} players`)
@@ -75,11 +79,22 @@ type Enter = (find: () => Promise<string>, name: string) => Promise<void>;
 
 const choose = (what: string, chosen: boolean, run: () => void) => h('button', { type: 'button', class: chosen && 'primary', onclick: run }, what);
 
+/** Race or together, and for a race whether it has attacks. */
+function kindOfGame() {
+  const modes = MODES.map((m, i) => h('input', { type: 'radio', name: 'mode', value: m.mode, checked: i === 0 }));
+  const attacks = h('input', { type: 'checkbox', name: 'attacks' });
+  const attackRow = h('label', { class: 'attacks' }, attacks, h('span', {}, h('b', {}, 'Attacks'), h('small', {}, ATTACKS_HINT)));
+  const mode = () => MODES[modes.findIndex((m) => m.checked)].mode;
+  const root = h('fieldset', { onchange: () => { attackRow.hidden = mode() !== 'vs'; } }, h('legend', {}, 'Kind of game'),
+    ...MODES.flatMap((m, i) => [h('label', {}, modes[i], h('span', {}, h('b', {}, m.name), h('small', {}, m.hint))), m.mode === 'vs' && attackRow]));
+  return { root, mode, attacks: () => mode() === 'vs' && attacks.checked };
+}
+
 function entrance(code: string | null, enter: Enter) {
   const player = nameField(), problem = h('p', { class: 'replaces', role: 'alert' });
   const codeInput = h('input', { class: 'text', type: 'text', name: 'code', placeholder: 'RUBY-482107', value: code ?? '', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Code' });
   const level = h('select', { name: 'difficulty', 'aria-label': 'Difficulty' }, ...DIFFICULTY_ORDER.map((d) => h('option', { value: d, selected: d === lastDifficulty() }, DIFFICULTIES[d].name)));
-  const modes = MODES.map((m, i) => h('input', { type: 'radio', name: 'mode', value: m.mode, checked: i === 0 }));
+  const kind = kindOfGame();
 
   const run = async (find: () => Promise<string>) => {
     problem.textContent = '';
@@ -93,13 +108,13 @@ function entrance(code: string | null, enter: Enter) {
     if (!found) throw new Error('A code is a word and six digits, such as RUBY-482107.');
     return found;
   });
-  const create = () => run(() => createRoom(MODES[modes.findIndex((m) => m.checked)].mode, level.value as Difficulty));
+  const create = () => run(() => createRoom(kind.mode(), level.value as Difficulty, kind.attacks()));
   // Enter joins when there is a code, and creates a room otherwise.
   const form = h('form', { onsubmit: (e: Event) => { e.preventDefault(); void (codeInput.value.trim() ? join() : create()); } },
     player.root,
     h('section', {}, h('h3', {}, 'Join a game'), h('div', { class: 'row' }, codeInput, choose('Join', code !== null, () => void join()))),
     h('section', {}, h('h3', {}, 'Or create one'),
-      h('fieldset', {}, h('legend', {}, 'Kind of game'), ...MODES.map((m, i) => h('label', {}, modes[i], h('span', {}, h('b', {}, m.name), h('small', {}, m.hint))))),
+      kind.root,
       h('div', { class: 'row' }, level, choose('Create', code === null, () => void create()))),
     problem);
   return { root: form, say: (text: string) => { problem.textContent = text; }, focus: () => (player.input.value ? codeInput : player.input).focus() };

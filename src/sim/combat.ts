@@ -128,6 +128,9 @@ export const magicNow = (c: Pick<Creep, 'magic' | 'curse'>) => Math.max(-0.5, c.
 export const magicDamage = (f: Fighter, c: Pick<Creep, 'magic' | 'curse' | 'coat'>, damage: number) =>
   damage * f.boost * typeFactor(attackOf(f.def), c.coat) * (1 - magicNow(c));
 
+/** Seconds until the first attackers come, so that not everybody enters at once. */
+const RAID_GAP = 1.4;
+
 /** One running wave. It writes kills, gold and castle damage straight to the game state. */
 export class Combat {
   readonly creeps: Creep[] = [];
@@ -137,7 +140,7 @@ export class Combat {
   /** Game time since the wave began. */
   seconds = 0;
   private spawned = 0;
-  private untilSpawn = 0;
+  private readonly troops: { wave: Wave; left: number; wait: number }[];
   private readonly cursers: Fighter[];
   private readonly burners: Fighter[];
   private readonly traps: Fighter[];
@@ -146,7 +149,8 @@ export class Combat {
   /** When the colossus died, in seconds since it came. */
   testTime: number | null = null;
 
-  constructor(private readonly state: GameState, readonly wave: Wave, readonly ground: Track) {
+  constructor(private readonly state: GameState, readonly wave: Wave, readonly ground: Track, raids: readonly Wave[] = []) {
+    this.troops = [wave, ...raids].map((w, i) => ({ wave: w, left: w.count, wait: i * RAID_GAP }));
     this.fighters = buildFighters(state.towers, state.slates);
     this.traps = state.slates.map(slateFighter);
     const all = [...this.fighters, ...this.traps];
@@ -155,8 +159,11 @@ export class Combat {
     for (const t of [...state.towers, ...state.slates]) { t.waveDamage = 0; t.cooldown = 0; }
   }
 
-  get done() { return this.spawned === this.wave.count && this.creeps.length === 0; }
-  get remaining() { return this.wave.count - this.spawned + this.creeps.length; }
+  private get waiting() { return this.troops.reduce((sum, t) => sum + t.left, 0); }
+  get done() { return this.waiting === 0 && this.creeps.length === 0; }
+  get remaining() { return this.waiting + this.creeps.length; }
+  /** Creatures that came or will come, attacks included. */
+  get size() { return this.waiting + this.spawned; }
 
   tick() {
     this.seconds += TICK;
@@ -171,10 +178,17 @@ export class Combat {
   }
 
   private spawn() {
-    this.untilSpawn -= TICK;
-    if (this.spawned === this.wave.count || this.untilSpawn > 0) return;
-    this.untilSpawn = this.wave.gap;
-    const w = this.wave, air = w.kind === 'flying';
+    for (const t of this.troops) {
+      t.wait -= TICK;
+      if (t.left === 0 || t.wait > 0) continue;
+      t.wait = t.wave.gap;
+      t.left--;
+      this.enter(t.wave);
+    }
+  }
+
+  private enter(w: Wave) {
+    const air = w.kind === 'flying';
     this.creeps.push({
       id: this.spawned++, kind: w.kind, hp: w.hp, maxHp: w.hp, speed: w.speed, armor: w.armor, magic: w.magic,
       bounty: w.bounty, leak: w.leak, air, dist: 0, lap: 0, ...(air ? AIR_TRACK : this.ground).at(0),

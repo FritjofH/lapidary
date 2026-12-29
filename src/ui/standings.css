@@ -14,3 +14,18 @@
 .team .gifts { grid-column: 2 / -1; display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 13px; color: var(--dim); }
 .team .gifts[hidden], .team li button[hidden], .team p[hidden] { display: none; }
 .team .gifts button { margin: 0; min-height: 26px; min-width: 34px; }
+.standings .table { display: grid; gap: 6px; }
+.raids { display: grid; gap: 5px; padding-top: 6px; border-top: 1px solid var(--line); }
+.raids details[open] { display: grid; gap: 5px; }
+.raids details::details-content { display: grid; gap: 5px; }
+.raids summary { padding: 4px 0; font-size: 14px; color: var(--dim); cursor: var(--cursor-use, pointer); }
+.raids .targets { display: flex; flex-wrap: wrap; gap: 4px; }
+.raids .targets button { min-height: 30px; padding: 2px 10px; font-size: 13px; }
+.raids .targets button[hidden], .raids p:empty { display: none; }
+.raids .targets button[aria-pressed='true'] { border-color: var(--bad); color: var(--bad); }
+.raids .packs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.raids .packs button { display: grid; justify-items: center; gap: 1px; min-height: 44px; padding: 4px 2px; font-size: 13px; line-height: 1.2; }
+.raids .packs small { color: var(--brass); }
+.standings .raids p { font-size: 13px; color: var(--dim); }
+.standings .raids p.bad { color: var(--bad); }
+.end .raids { display: none; }

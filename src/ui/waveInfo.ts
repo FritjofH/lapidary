@@ -1,10 +1,14 @@
 import { ARMOR_NAMES, FINAL_COATS, type ArmorType } from '../data/armor';
 import { CASTLE_HP } from '../data/balance';
 import type { Difficulty } from '../data/difficulty';
+import { PACKS } from '../data/raids';
 import { extraAfter, GILDED, isWild, KIND_INFO, waveFor, type Wave } from '../data/waves';
 import { changeSettings, settings } from '../settings';
 import { armorFactor } from '../sim/combat';
 import type { Game } from '../sim/game';
+import { raidsFor } from '../sim/raids';
+import type { GameState } from '../sim/state';
+import { packName } from './raidPanel';
 import { players } from '../sim/seats';
 import { armour, mark } from './creepInfo';
 import { h } from './dom';
@@ -52,11 +56,17 @@ function coatsNow(game: Game, wave: Wave): readonly ArmorType[] {
 
 const coatLabel = (i: number, coats: readonly ArmorType[]) => (coats.length > 1 ? `Coat ${i + 1} of ${coats.length}` : 'Armour type');
 
+/** Creatures that others send along with the next wave. */
+function attackers(s: GameState): string {
+  const count = raidsFor(s).reduce((sum, r) => sum + PACKS[r.pack].count, 0);
+  return count > 0 ? ` + ${count}` : '';
+}
+
 /** How far a wave has come, in a few words. */
 export function waveProgress({ testing, extra, wave, combat, state }: Game): string {
   if (testing) return `${fmt(combat!.testScore)} of ${fmt(wave.hp)} damage`;
   if (extra) return `${fmt(combat!.creeps[0]?.hp ?? wave.hp)} of ${fmt(wave.hp)} HP`;
-  return state.phase === 'wave' ? `${combat?.remaining ?? 0} of ${wave.count} left` : `${wave.count} × ${fmt(wave.hp)} HP`;
+  return state.phase === 'wave' ? `${combat?.remaining ?? 0} of ${combat?.size ?? wave.count} left` : `${wave.count} × ${fmt(wave.hp)} HP${attackers(state)}`;
 }
 
 /** Folds out under the name of the wave. */
@@ -79,11 +89,11 @@ export class WaveInfo {
     this.root.hidden = !open;
     if (this.toggle?.ariaExpanded !== String(open)) this.toggle?.setAttribute('aria-expanded', String(open));
     if (!open) return;
-    const { wave } = game, coats = coatsNow(game, wave);
-    const key = [s.seed, s.wave, s.difficulty, wave.kind, ...coats].join();
+    const { wave } = game, coats = coatsNow(game, wave), packs = s.phase === 'wave' ? [] : raidsFor(s).map((r) => r.pack);
+    const key = [s.seed, s.wave, s.difficulty, wave.kind, ...coats, ...packs].join();
     if (key === this.drawn) return;
     this.drawn = key;
-    this.root.replaceChildren(...(game.testing ? this.aboutTest(wave) : this.about(wave, coats)), ...this.ahead(s.wave, s.difficulty, players(s)));
+    this.root.replaceChildren(...(game.testing ? this.aboutTest(wave) : this.about(wave, coats)), ...packs.map((pack) => h('p', { class: 'bad' }, `An attack brings ${packName(pack)}.`)), ...this.ahead(s.wave, s.difficulty, players(s)));
   }
 
   private about(w: Wave, coats: readonly ArmorType[]) {

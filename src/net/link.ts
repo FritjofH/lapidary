@@ -1,6 +1,6 @@
 import type { Difficulty } from '../data/difficulty';
 import { keysFor, storeSeat } from './me';
-import { PROTOCOL, type FromRelay, type Mode, type RoomInfo, type Spot, type Stamped, type ToRelay } from './messages';
+import { PROTOCOL, type FromRelay, type Mode, type PingKind, type RoomInfo, type Spot, type Stamped, type ToRelay } from './messages';
 
 const local = () => ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname);
 /** Where the relay is. Empty means that this copy of the game has none, and can only be played alone. */
@@ -8,8 +8,8 @@ export const relayAddress = (): string => import.meta.env.VITE_RELAY || (local()
 
 const UNREACHABLE = 'The game server cannot be reached. Try again in a moment.';
 
-export async function createRoom(mode: Mode, difficulty: Difficulty): Promise<string> {
-  const answer = await fetch(`${relayAddress()}/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode, difficulty }) }).catch(() => null);
+export async function createRoom(mode: Mode, difficulty: Difficulty, attacks: boolean): Promise<string> {
+  const answer = await fetch(`${relayAddress()}/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode, difficulty, attacks }) }).catch(() => null);
   if (answer?.status === 429) throw new Error('That was a lot of rooms. Wait a minute, and try again.');
   if (!answer?.ok) throw new Error(UNREACHABLE);
   return ((await answer.json()) as { code: string }).code;
@@ -22,6 +22,8 @@ export interface Listener {
   again?(): void;
   /** Another player points at a place on the board, or no longer does. */
   point?(seat: number, at: Spot | null): void;
+  /** Another player says something about a place. */
+  ping?(seat: number, at: Spot, kind: PingKind): void;
   /** The connection went away, or is back. */
   online?(on: boolean): void;
   /** The relay ended it for good, such as when the first player removed this one. */
@@ -109,6 +111,7 @@ export class Link {
     tick: ({ tick }) => this.listener.tick?.(tick),
     again: () => this.listener.again?.(),
     point: ({ seat, at }) => this.listener.point?.(seat, at),
+    ping: ({ seat, at, kind }) => this.listener.ping?.(seat, at, kind),
   };
   private hear(m: Exclude<FromRelay, { t: 'no' }>) { (this.ears[m.t] as (m: FromRelay) => void)(m); }
 

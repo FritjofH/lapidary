@@ -1,4 +1,5 @@
 import { LEFT, MOST_PLAYERS, PROTOCOL, SKIP, type FromRelay, type Hello, type Mode, type RoomInfo, type Score, type Stamped, type ToRelay } from '../../src/net/messages';
+import { arrival, RAID, raidRefusal, type Attack } from '../../src/net/raid';
 import type { Difficulty } from '../../src/data/difficulty';
 
 /** Game ticks in a second, and how often the clock sends them. */
@@ -16,7 +17,7 @@ type SeatNo = number;
 interface Seat { key: Key; name: string; score: Score | null; left?: boolean }
 /** What has to survive when nobody has said anything for a while and the relay sleeps. */
 export interface Saved {
-  code: string; mode: Mode; difficulty: Difficulty; seed: number; started: boolean; seats: Seat[]; speed: number; paused: boolean;
+  code: string; mode: Mode; difficulty: Difficulty; seed: number; attacks: boolean; started: boolean; seats: Seat[]; speed: number; paused: boolean;
   tick: number; moves: number;
   /** The tick at which the running wave began, and how many seconds the clock ran in all. */
   waveFrom: number; clocked: number;
@@ -41,8 +42,11 @@ export interface World {
   close(key: Key): void;
 }
 
-export const newRoom = (code: string, mode: Mode, difficulty: Difficulty, seed: number): Saved =>
-  ({ code, mode, difficulty, seed, started: false, seats: [], speed: 1, paused: false, tick: 0, moves: 0, waveFrom: 0, clocked: 0, removed: [], fighting: 0, finished: 0, prints: {} });
+/** What the one who creates a room decides. */
+export interface RoomChoice { mode: Mode; difficulty: Difficulty; attacks?: boolean }
+
+export const newRoom = (code: string, { mode, difficulty, attacks }: RoomChoice, seed: number): Saved =>
+  ({ code, mode, difficulty, seed, attacks: mode === 'vs' && attacks === true, started: false, seats: [], speed: 1, paused: false, tick: 0, moves: 0, waveFrom: 0, clocked: 0, removed: [], fighting: 0, finished: 0, prints: {} });
 
 /** A room as it was saved, brought up to date by the last move: that one is written at once, and the room only now and then. */
 export const wake = (saved: Saved, last: Stamped | undefined): Saved =>
@@ -59,7 +63,7 @@ export class Room {
     if (known) this.catchUp(m.tick);
     else this.s.seats.push({ key: m.key, name: m.name, score: null });
     this.changed();
-    if (this.building) this.world.send(m.key, { t: 'moves', list: this.world.movesFrom(m.moves), tick: this.s.tick });
+    if (this.building || this.attacking) this.world.send(m.key, { t: 'moves', list: this.world.movesFrom(m.moves), tick: this.s.tick });
     this.setClock();
     return null;
   }
@@ -90,14 +94,16 @@ export class Room {
     pace: (_, m) => { if (this.building) this.pace(m); },
     running: (_, m) => { if (this.building) this.running(m); },
     rest: (seat, m) => this.rest(seat, m),
-    point: (seat, m) => { if (this.building) this.point(seat, m); },
+    point: (seat, m) => { if (this.building) this.tellOthers(seat, { ...m, seat }); },
+    ping: (seat, m) => { if (this.building) this.tellOthers(seat, { ...m, seat }); },
+    raid: (seat, m) => { if (this.attacking) this.raid(seat, m); },
     leave: (seat) => this.leave(seat),
   };
 
-  /** What the toplist has to know about a game, for one who played it. */
+  /** What the toplist has to know about a game, for one who played it. A race with attacks is not about how well somebody builds. */
   ticket(key: Key) {
     const player = this.s.seats.find((p) => p.key === key), { mode, seed, difficulty, tick, started, seats } = this.s;
-    return player && started ? { mode, seed, difficulty, tick, name: player.name, players: seats.map((p) => p.name), moves: this.world.movesFrom(0) } : null;
+    return player && started && !this.s.attacks ? { mode, seed, difficulty, tick, name: player.name, players: seats.map((p) => p.name), moves: this.world.movesFrom(0) } : null;
   }
 
   handle(key: Key, m: Exclude<ToRelay, Hello>) {
@@ -113,6 +119,9 @@ export class Room {
 
   /** Only a game together has moves and a clock to share. */
   private get building() { return this.s.started && this.s.mode === 'coop'; }
+
+  /** A race in which players can attack each other. */
+  private get attacking() { return this.s.started && this.s.attacks; }
 
   private start() {
     if (this.s.seats.length < 2) return;
@@ -149,9 +158,17 @@ export class Room {
     this.gone(player.key);
   }
 
+  /** The relay cannot see anybody's gold: the page of the attacker pays. The limits hold for everyone. */
+  private raid(seat: SeatNo, { to, pack }: Of<'raid'>) {
+    const players = this.s.seats.map((p) => ({ left: p.left === true, score: p.score }));
+    if (raidRefusal(players, this.world.movesFrom(0), seat, to) !== null) return;
+    const move: Attack = { type: RAID, to, pack, wave: arrival(players[to]) };
+    this.move(seat, { move });
+  }
+
   /** Only passed on: nobody needs to know later where somebody pointed. */
-  private point(seat: SeatNo, { at }: Of<'point'>) {
-    this.s.seats.forEach((p, i) => { if (i !== seat) this.world.send(p.key, { t: 'point', seat, at }); });
+  private tellOthers(seat: SeatNo, message: FromRelay) {
+    this.s.seats.forEach((p, i) => { if (i !== seat) this.world.send(p.key, message); });
   }
 
   private score(seat: SeatNo, { score }: Of<'score'>) {
@@ -222,9 +239,9 @@ export class Room {
   private tell(message: FromRelay) { for (const p of this.s.seats) this.world.send(p.key, message); }
 
   private tellRoom() {
-    const { code, mode, difficulty, seed, started, speed, paused, seats } = this.s, here = this.here();
+    const { code, mode, difficulty, seed, attacks, started, speed, paused, seats } = this.s, here = this.here();
     const players = seats.map((p, seat) => ({ seat, name: p.name, here: here.has(p.key), left: p.left === true, score: p.score }));
-    const room: RoomInfo = { code, mode, difficulty, seed, started, speed, paused, players };
+    const room: RoomInfo = { code, mode, difficulty, seed, attacks, started, speed, paused, players };
     seats.forEach((p, you) => this.world.send(p.key, { t: 'room', room, you }));
   }
 }

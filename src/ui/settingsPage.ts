@@ -69,7 +69,7 @@ export function openSettings({ onClose, onAbandon }: { onClose?: () => void; onA
     toggle('screenShake', 'Screen shake'),
     toggle('showPath', 'Path arrows'), toggle('damageNumbers', 'Damage numbers'), toggle('meter', 'Damage meter'),
   ];
-  const play = [toggle('autoStart', 'Start the wave as soon as a gem is kept'), toggle('pointers', 'Show where teammates point')];
+  const play = [toggle('autoStart', 'Start the wave as soon as a gem is kept'), toggle('pointers', 'Show where teammates point, and their pings')];
   const sync = () => { for (const control of [...sound, ...graphics, ...play]) control.sync(); };
   const elements = (controls: Control[]) => controls.map((c) => c.element);
 

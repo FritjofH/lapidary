@@ -43,6 +43,7 @@ import { openEnd } from './ui/endPage';
 import { Floaters } from './ui/floaters';
 import { openHelp } from './ui/helpPage';
 import { num } from './ui/format';
+import { openPingMenu } from './ui/pingMenu';
 import { GuidePanel } from './ui/guidePanel';
 import { Hud } from './ui/hud';
 import { openNewGame } from './ui/newGamePage';
@@ -53,7 +54,7 @@ import { openSettings } from './ui/settingsPage';
 import { openStats } from './ui/statsPage';
 
 const SPEEDS = [1, 2, 4];
-const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place', give: 'keep' } as const;
+const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place', give: 'keep', raid: 'special', raided: 'boss' } as const;
 
 const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
 
@@ -123,7 +124,7 @@ export class App {
     });
     this.book = createRecipeBook({ state: () => this.game.state, onSelect: (id) => this.select(id) });
     this.input = new Input(canvas, {
-      active: () => this.title === null, tap: (at) => this.click(at), action: (action) => this.actions[action](), slot: (i) => this.selectSlot(i), gesture: () => audio.unlock(),
+      active: () => this.title === null, tap: (at) => this.click(at), hold: (at) => this.openPing(at), action: (action) => this.actions[action](), slot: (i) => this.selectSlot(i), gesture: () => audio.unlock(),
     });
     onSettings((s) => this.view.apply(s));
     this.view.apply(settings);
@@ -210,13 +211,13 @@ export class App {
   private startCoop(link: Link) {
     this.coop = new Coop(link, {
       fresh: (game) => this.play(game, null), tick: () => this.step(), mine: (c, error) => this.carriedOut(c, error),
-      theirs: (c, news) => this.othersMoved(c, news), say: (text, tone) => this.hud.toast(text, tone),
+      theirs: (c, news) => this.othersMoved(c, news), pinged: () => audio.play('ping'), say: (text, tone) => this.hud.toast(text, tone),
     });
     this.coop.advance(0);
   }
 
   private startRace(link: Link) {
-    const race = new Race(link, (text, tone) => this.hud.toast(text, tone));
+    const race = new Race(link, { state: () => this.game.state, carryOut: (c) => this.happened(c), say: (text, tone) => this.hud.toast(text, tone) });
     const game = race.game(), isNew = game.state.towers.length === 0;
     this.race = race;
     this.play(game, isNew ? Recorder.fresh(race.slot) : Recorder.resume(race.slot, game));
@@ -240,7 +241,7 @@ export class App {
     this.reset(game);
     this.recorder = recorder;
     this.ui.append(this.floaters.root, this.hud.root, this.book.root);
-    if (this.coop) { this.hud.side.prepend(this.coop.panel.root); this.floaters.root.after(this.coop.pointers.root); }
+    if (this.coop) { this.hud.side.prepend(this.coop.panel.root); this.floaters.root.after(this.coop.pointers.root, this.coop.pings.root); }
     this.hud.side.prepend(this.guide.root);
     this.view.resetCamera();
     audio.setMood('build');
@@ -298,6 +299,15 @@ export class App {
     if (c.type === 'removeStone') this.stone = null;
     this.changed();
     if (this.shouldAutoStart(c)) this.send({ type: 'startWave' });
+  }
+
+  /** Something that the relay decided, and not a click of this player: whatever they were about to do goes on. */
+  private happened(c: Command) {
+    this.game.dispatch(c);
+    this.recorder?.move(c);
+    this.recorder?.save(this.game);
+    this.announce(c);
+    this.refresh();
   }
 
   private othersMoved(c: Command | null, news: string | null) {
@@ -435,6 +445,7 @@ export class App {
     remove: () => { if (this.stone) this.send({ type: 'removeStone', ...this.stone }); },
     next: () => this.selectNext(),
     foe: () => this.selectNextFoe(),
+    ping: () => this.pingKey(), raid: () => this.raidKey(),
     speed: () => this.nextSpeed(), pause: () => this.togglePause(),
     book: () => this.book.toggle(), help: () => { openHelp(); },
     turnLeft: () => this.view.orbit(-0.12, 1), turnRight: () => this.view.orbit(0.12, 1),
@@ -444,6 +455,24 @@ export class App {
     mute: () => { changeSettings({ muted: !settings.muted }); this.hud.toast(settings.muted ? 'Sound off' : 'Sound on'); },
     back: () => this.escape(),
   };
+
+  /** Tells the team something about a place on the screen. */
+  private openPing(at: Position) {
+    const { coop } = this, spot = this.view.groundAt(at.x, at.y);
+    if (coop && spot) openPingMenu(at, (kind) => coop.ping(spot, kind));
+  }
+
+  private pingKey() {
+    const at = this.cursor ? this.view.toScreen(this.cursor.x, this.cursor.y) : this.input.mouse;
+    if (!this.coop) this.hud.toast('Pings are for games together.', 'bad');
+    else if (at) this.openPing(at);
+    else this.hud.toast('Point at a place on the board first.', 'bad');
+  }
+
+  private raidKey() {
+    const attacks = this.race?.attacks, problem = attacks ? attacks.panel.focusNext() : 'There are no attacks in this game.';
+    if (problem) this.hud.toast(problem, 'bad');
+  }
 
   private moveCursor(dx: number, dy: number) {
     // A button clicked earlier would otherwise still take the next Enter.
@@ -628,16 +657,21 @@ export class App {
     if (this.bot) return;
     this.record(s);
     const again = () => this.startFresh(s.daily ? dailyGame(s.daily) : freshGame(s.difficulty));
+    this.closeEnd = openEnd(s, { toplist: this.toplistNews(), onAgain: this.race || this.coop ? undefined : again, standings: this.race?.panel.root, onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
+  }
+
+  private toplistNews(): Promise<string> | undefined {
+    if (this.race?.attacks) return Promise.resolve('Races with attacks are not on the toplist.');
     const entry = this.entry();
-    this.closeEnd = openEnd(s, { toplist: entry ? sendIn(entry) : undefined, onAgain: this.race || this.coop ? undefined : again, standings: this.race?.panel.root, onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
+    return entry ? sendIn(entry) : undefined;
   }
 
   /** What to send to the toplist, or null when the moves of this game are not known. */
   private entry(): Entry | null {
-    const v = PROTOCOL, room = this.coop?.link ?? this.race?.link, tape = this.recorder?.tape;
-    if (this.coop) return { v, kind: 'coop', code: room!.code, key: room!.key };
+    const v = PROTOCOL, tape = this.recorder?.tape;
+    if (this.coop) return { v, kind: 'coop', code: this.coop.link.code, key: this.coop.link.key };
     if (!tape) return null;
-    if (room) return { v, kind: 'vs', code: room.code, key: room.key, tape };
+    if (this.race) return this.race.entry(tape);
     const { seed, difficulty, daily } = this.game.state, name = myName();
     return daily ? { v, kind: 'daily', name, day: daily, tape } : { v, kind: 'solo', name, seed, difficulty, tape };
   }

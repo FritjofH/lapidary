@@ -1,4 +1,5 @@
 import { CASTLE_HP, SIZE } from '../data/balance';
+import type { Raids } from './raids';
 import type { Difficulty } from '../data/difficulty';
 import type { SlateKind } from '../data/slates';
 import type { GemType } from '../data/towers';
@@ -70,6 +71,8 @@ export interface GameState {
   /** Only in a game together: everybody's part of the round, and who sits in front of this state now. See `seats.ts`. */
   seats?: Seat[];
   at?: number;
+  /** Only in a race with attacks. */
+  raids?: Raids;
 }
 
 export const STONE = -1;

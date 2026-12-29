@@ -3,6 +3,7 @@ import {
   BOSS_CONTROL, CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, KILL_BONUS, LEVEL_COST, MAX_MVP, MAX_WISH, MVP_AURA, MVP_DAMAGE, ODDS, REPAIR_HP, repairCost, swapCost, SIZE, TESTS, WAYPOINTS, WISH_CHANCE,
   wishCost, type Point,
 } from '../data/balance';
+import { RAIDS } from '../data/raids';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from '../data/difficulty';
 import { isRare, SLATE_GAP, SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
 import { GEM_NAMES, GEM_TYPES, QUALITY_NAMES, RECIPES, TOWERS, type GemType } from '../data/towers';
@@ -237,6 +238,15 @@ function gems() {
       icon(`${t}${best}`, 40), h('div', {}, h('h4', {}, GEM_NAMES[t]), p(ROLES[t]), stats(`${t}1`), stats(`${t}${best}`))))));
 }
 
+function together() {
+  return section('Playing together',
+    p('One player creates a room and tells the others its code. Up to four can play.'),
+    h('ul', {},
+      h('li', {}, b('Together:'), ' one maze and one vault for all. Press Y on the board, or hold a finger there, to tell the others where to build or what to keep.'),
+      h('li', {}, b('Race:'), ' everybody gets the same gems, and the one who gets furthest wins.'),
+      h('li', {}, b('Race with attacks:'), ` pay gold to send creatures at another player. They come with the wave after the one that player is at, from wave ${RAIDS.first} on, at most ${RAIDS.most} attacks at a time. Whoever kills them gets the gold they carry.`)));
+}
+
 function daily() {
   return section('Daily game',
     p('One game a day has the same gems, in the same order, for everyone who plays it. It is always on Normal. You can try it as often as you like; the list on its page shows your first try of each day.'));
@@ -252,7 +262,7 @@ export function openHelp(onGuide?: () => void): () => void {
   // Focusable, so that the keyboard can scroll it.
   const page = h('div', { class: 'help', role: 'region', 'aria-label': 'Rules', tabindex: 0 },
     onGuide && h('button', { class: 'primary', onclick: () => { close(); onGuide(); } }, 'Play a game with hints'),
-    goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), killBonuses(), mvp(), special(), armourTypes(), damageTests(), endless(), daily(), gems(),
+    goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), killBonuses(), mvp(), special(), armourTypes(), damageTests(), endless(), daily(), together(), gems(),
     h('p', { class: 'dim' }, 'Lapidary is made with free art, typefaces and code: ', h('a', { href: `${import.meta.env.BASE_URL}licenses.txt`, target: '_blank' }, 'credits and licences'), '.'));
   const close = openPage('How to play', page, { width: '800px' });
   return close;

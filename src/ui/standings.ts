@@ -21,13 +21,16 @@ export function raceResult(players: readonly Player[], you: number): string {
 /** The live list of everybody in a race. */
 export class Standings {
   readonly root = h('aside', { class: 'standings panel', 'aria-label': 'Standings' });
+  private readonly table = h('div', { class: 'table' });
   private drawn = '';
+
+  constructor() { this.root.append(this.table); }
 
   update(players: readonly Player[], you: number, online: boolean) {
     const key = JSON.stringify([players, you, online]);
     if (key === this.drawn) return;
     this.drawn = key;
-    this.root.replaceChildren(
+    this.table.replaceChildren(
       h('h3', {}, 'Standings'), h('ol', {}, ...standings(players).map((p, i) => row(p, i + 1, you))),
       !online ? h('p', { class: 'bad' }, 'Connection lost. Your game goes on.') : raceOver(players) ? h('p', {}, raceResult(players, you)) : '');
   }

@@ -8,6 +8,8 @@ interface InputHandlers {
   /** False on the title screen, where the board does not react. */
   active: () => boolean;
   tap: (at: Position) => void;
+  /** A finger that stays where it is. */
+  hold: (at: Position) => void;
   action: (action: KeyAction) => void;
   /** Keys 1–5, counted from 0. */
   slot: (index: number) => void;
@@ -16,6 +18,7 @@ interface InputHandlers {
 
 /** A press that moves further than this is a camera drag. */
 const TAP_SLOP = 7;
+const HOLD_MS = 500;
 
 /** Keys that belong to the browser, a text field, or a button that has focus. */
 const NOT_OURS: ((e: KeyboardEvent) => boolean)[] = [
@@ -31,6 +34,7 @@ export class Input {
   /** When the mouse or a key was last used. */
   usedAt = performance.now();
   private press: Position | null = null;
+  private holding: ReturnType<typeof setTimeout> | undefined;
   private readonly held = new Set<string>();
 
   constructor(canvas: HTMLCanvasElement, private readonly on: InputHandlers) {
@@ -44,12 +48,13 @@ export class Input {
     canvas.addEventListener('pointerdown', (e) => {
       this.press = e.button === 0 && e.isPrimary ? position(e) : null;
       this.drag = e.button === 0 ? null : 'turn';
+      this.waitForHold(e);
     });
     canvas.addEventListener('pointermove', (e) => {
       this.mouse = e.pointerType === 'mouse' ? position(e) : null;
-      if (this.press && apart(this.press, position(e)) >= TAP_SLOP) this.drag = 'pan';
+      if (this.press && apart(this.press, position(e)) >= TAP_SLOP) { this.drag = 'pan'; clearTimeout(this.holding); }
     });
-    canvas.addEventListener('pointercancel', () => { this.press = this.drag = null; });
+    canvas.addEventListener('pointercancel', () => { clearTimeout(this.holding); this.press = this.drag = null; });
     canvas.addEventListener('pointerleave', () => { this.mouse = null; });
     canvas.addEventListener('pointerup', (e) => this.release(position(e)));
   }
@@ -59,7 +64,19 @@ export class Input {
     for (const code of this.held) pan(...PAN_CODES[code]);
   }
 
+  /** A second finger means that the camera is being moved. */
+  private waitForHold(e: PointerEvent) {
+    clearTimeout(this.holding);
+    if (!this.press || e.pointerType === 'mouse') return;
+    this.holding = setTimeout(() => {
+      const at = this.press;
+      this.press = null;
+      if (at && this.on.active()) this.on.hold(at);
+    }, HOLD_MS);
+  }
+
   private release(at: Position) {
+    clearTimeout(this.holding);
     const from = this.press;
     this.press = this.drag = null;
     if (!from || !this.on.active()) return;

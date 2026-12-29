@@ -8,7 +8,7 @@ class Fake implements World {
   readonly here_ = new Set<string>(); readonly got = new Map<string, FromRelay[]>(); readonly log: Stamped[] = [];
   running = false;
   readonly saved: Saved; room: Room;
-  constructor(mode: Mode) { this.saved = newRoom('RUBY-1234', mode, 'normal', 7); this.room = new Room(this.saved, this); }
+  constructor(mode: Mode) { this.saved = newRoom('RUBY-1234', { mode, difficulty: 'normal' }, 7); this.room = new Room(this.saved, this); }
   send(k: string, m: FromRelay) { if (this.here_.has(k)) this.got.set(k, [...(this.got.get(k) ?? []), structuredClone(m)]); }
   here() { return this.here_; }
   saves = 0;
@@ -261,7 +261,7 @@ describe('a relay that slept', () => {
     expect(w.saves).toBe(before);
     expect(wake(asleep, w.log.at(-1))).toMatchObject({ moves: 2, tick: 24 });
   });
-  it('starts from nothing in a new room', () => expect(wake(newRoom('RUBY-123456', 'vs', 'easy', 1), undefined)).toMatchObject({ moves: 0, tick: 0 }));
+  it('starts from nothing in a new room', () => expect(wake(newRoom('RUBY-123456', { mode: 'vs', difficulty: 'easy' }, 1), undefined)).toMatchObject({ moves: 0, tick: 0 }));
 });
 
 describe('messages', () => {

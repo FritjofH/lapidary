@@ -81,10 +81,12 @@ function baseHp(n: number): number {
 
 type WildWave = Wave & { kind: WildKind };
 
-function makeWave(n: number): WildWave {
-  const kind = isFinal(n) ? 'final' : CYCLE[(n - 1) % 10], gilded = isGilded(n);
+/** The gold that all creatures of an ordinary wave bring together. */
+export const purseOf = (n: number) => 10 + n * 2.5;
+
+function makeWave(n: number, kind: WildKind = isFinal(n) ? 'final' : CYCLE[(n - 1) % 10], gilded = isGilded(n)): WildWave {
   const s = SHAPE[kind];
-  const purse = (10 + n * 2.5) * (gilded ? GILDED.bounty : 1);
+  const purse = purseOf(n) * (gilded ? GILDED.bounty : 1);
   return {
     kind, count: s.count, hp: Math.round(baseHp(n) * s.hp * (gilded ? GILDED.hp : 1)), speed: s.speed * (1 + n * 0.004),
     armor: Math.round(s.armor * n * 0.35), magic: s.magic, leak: s.leak, gap: s.gap,
@@ -97,6 +99,9 @@ export const WAVES: WildWave[] = Array.from({ length: WAVE_COUNT }, (_, i) => ma
 
 /** A wave as a difficulty makes it. Past the last one come the waves of endless mode. */
 export const waveFor = (n: number, difficulty: Difficulty, players = 1): Wave => healthier(toughen(WAVES[n - 1] ?? makeWave(n), n, difficulty), TEAM_HP[players - 1]);
+
+/** Creatures of one kind, as strong as those of a wave. */
+export const packWave = (kind: WildKind, n: number, difficulty: Difficulty): Wave => toughen(makeWave(n, kind, false), n, difficulty);
 
 /** Health of creatures for 1, 2, 3 and 4 players. Fitted with bots, so that a team wins about as often as one player alone. */
 const TEAM_HP = [1, 2.6, 4.3, 5.3];

@@ -18,7 +18,7 @@ const uneven = () => (noise = (noise * 48271) % 2147483647) / 2147483647;
 /** The real relay rules and real copies of the game, with a slow and jumpy connection in between. */
 class Table implements World {
   readonly players: Player[] = [];
-  readonly saved: Saved = newRoom('RUBY-123456', 'coop', 'normal', SEED);
+  readonly saved: Saved = newRoom('RUBY-123456', { mode: 'coop', difficulty: 'normal' }, SEED);
   readonly room = new Room(this.saved, this);
   readonly log: Stamped[] = [];
   running = false;

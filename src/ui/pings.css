@@ -1,0 +1,7 @@
+.pointers > .ping { left: 0; top: 0; }
+.ping i { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border: 4px solid currentColor; border-radius: 50%; box-shadow: 0 0 0 2px #1a100899, inset 0 0 0 2px #1a100899; animation: ping 1s ease-out infinite; }
+.pointers .ping b { left: 0; top: 28px; transform: translateX(-50%); font-size: 15px; padding: 2px 9px; }
+@keyframes ping { from { transform: scale(0.35); } 70% { transform: scale(1); opacity: 1; } to { transform: scale(1.1); opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .ping i { animation: none; } }
+.ping-menu { position: fixed; z-index: 5; width: 190px; padding: 6px; display: grid; gap: 4px; }
+.ping-menu button { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 4px 12px; font-size: 15px; }

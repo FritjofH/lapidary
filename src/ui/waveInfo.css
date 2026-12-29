@@ -27,3 +27,4 @@
 /* The recipe book lies in the same place. */
 body:has(.book:not([hidden])) .foe { display: none; }
 @media (max-width: 720px) { .foe { left: 8px; right: 8px; width: auto; max-height: 46dvh; z-index: 11; } }
+.foe p.bad { color: var(--bad); }
