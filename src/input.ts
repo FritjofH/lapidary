@@ -2,6 +2,8 @@ import { actionFor, PAN_CODES, repeats, type KeyAction } from './keys';
 import { pageIsOpen } from './ui/dom';
 
 export interface Position { x: number; y: number }
+/** How the mouse is moving the camera. */
+export type Drag = 'pan' | 'turn';
 interface InputHandlers {
   /** False on the title screen, where the board does not react. */
   active: () => boolean;
@@ -25,6 +27,7 @@ const NOT_OURS: ((e: KeyboardEvent) => boolean)[] = [
 export class Input {
   /** Where the mouse is over the board; null for touch. */
   mouse: Position | null = null;
+  drag: Drag | null = null;
   private press: Position | null = null;
   private readonly held = new Set<string>();
 
@@ -35,8 +38,15 @@ export class Input {
     addEventListener('keyup', (e) => this.held.delete(e.code));
     addEventListener('blur', () => this.held.clear());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    canvas.addEventListener('pointerdown', (e) => { this.press = e.button === 0 && e.isPrimary ? position(e) : null; });
-    canvas.addEventListener('pointermove', (e) => { this.mouse = e.pointerType === 'mouse' ? position(e) : null; });
+    canvas.addEventListener('pointerdown', (e) => {
+      this.press = e.button === 0 && e.isPrimary ? position(e) : null;
+      this.drag = e.button === 0 ? null : 'turn';
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      this.mouse = e.pointerType === 'mouse' ? position(e) : null;
+      if (this.press && apart(this.press, position(e)) >= TAP_SLOP) this.drag = 'pan';
+    });
+    canvas.addEventListener('pointercancel', () => { this.press = this.drag = null; });
     canvas.addEventListener('pointerleave', () => { this.mouse = null; });
     canvas.addEventListener('pointerup', (e) => this.release(position(e)));
   }
@@ -48,9 +58,9 @@ export class Input {
 
   private release(at: Position) {
     const from = this.press;
-    this.press = null;
+    this.press = this.drag = null;
     if (!from || !this.on.active()) return;
-    if (Math.hypot(at.x - from.x, at.y - from.y) < TAP_SLOP) this.on.tap(at);
+    if (apart(from, at) < TAP_SLOP) this.on.tap(at);
   }
 
   private keyDown(e: KeyboardEvent) {
@@ -71,4 +81,5 @@ export class Input {
   }
 }
 
+const apart = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y);
 const position = (e: PointerEvent): Position => ({ x: e.clientX, y: e.clientY });

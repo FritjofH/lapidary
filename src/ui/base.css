@@ -14,7 +14,7 @@
   --body: Mulish, 'Segoe UI', sans-serif;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #1d2a1c; color: var(--text); font: 500 15px/1.4 var(--body); user-select: none; -webkit-user-select: none; }
+html, body { cursor: var(--cursor-plain, default); margin: 0; height: 100%; overflow: hidden; background: #1d2a1c; color: var(--text); font: 500 15px/1.4 var(--body); user-select: none; -webkit-user-select: none; }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: auto; }
@@ -22,10 +22,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1d2a1c; col
 h1, h2, h3 { font-family: var(--display); font-weight: 400; line-height: 1.1; margin: 0; }
 p { margin: 0; }
 button, input, select { font: inherit; color: inherit; }
-button { cursor: pointer; border: 1px solid #8a683a; background: linear-gradient(180deg, #5e462c, #3d2c1b); box-shadow: inset 0 1px 0 #ffe2a033, 0 2px 0 #1a1008; border-radius: 6px; text-shadow: 0 1px 1px #0008; padding: 8px 14px; min-height: 40px; font-weight: 700; touch-action: manipulation; }
+button { cursor: var(--cursor-use, pointer); border: 1px solid #8a683a; background: linear-gradient(180deg, #5e462c, #3d2c1b); box-shadow: inset 0 1px 0 #ffe2a033, 0 2px 0 #1a1008; border-radius: 6px; text-shadow: 0 1px 1px #0008; padding: 8px 14px; min-height: 40px; font-weight: 700; touch-action: manipulation; }
 button:hover:not(:disabled) { border-color: var(--brass); }
 button:active:not(:disabled) { transform: translateY(1px); }
-button:disabled { opacity: 0.45; cursor: default; }
+button:disabled { opacity: 0.45; cursor: var(--cursor-plain, default); }
 :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 button.primary { background: linear-gradient(180deg, #ffdb85, #d99a35); border-color: #ffe4a3; color: #2a1804; text-shadow: none; }
 button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ffe7a8, #e8ac45); }

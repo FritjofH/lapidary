@@ -2,17 +2,20 @@ import type { Point } from './data/balance';
 import type { SlateKind } from './data/slates';
 import type { Game } from './sim/game';
 import { cellIndex, findRoute } from './sim/grid';
-import { canPlace } from './sim/round';
+import { canPlace, isBuilding } from './sim/round';
 import { slateSpot } from './sim/slates';
-import { STONE, type Slate } from './sim/state';
+import { STONE, type GameState, type Slate } from './sim/state';
+import type { CursorKind } from './ui/cursors';
 
 /** The cell under the mouse while placing. `route` is the new walk, when building there would change it. */
 export interface Hover { x: number; y: number; ok: boolean; route: Point[] | null; slate?: SlateKind; power?: number }
 
+const isSame = (last: Hover, cell: Point) => last.x === cell.x && last.y === cell.y && !last.slate;
+
 export function previewAt(game: Game, cell: Point | null, last: Hover | null): Hover | null {
   const cells = game.state.cells;
   if (!cell || cells[cellIndex(cell.x, cell.y)] !== 0) return null;
-  if (last?.x === cell.x && last.y === cell.y && !last.slate) return last;
+  if (last && isSame(last, cell)) return last;
   const ok = canPlace(game.state, cell.x, cell.y) === null;
   return { ...cell, ok, route: ok && touches(game.route, cell) ? routeWith(cells, cell) : null };
 }
@@ -22,6 +25,24 @@ export type Laying = { kind: SlateKind; power: number; moving?: Slate };
 
 export function previewSlate({ state }: Game, cell: Point | null, { kind, power, moving }: Laying): Hover | null {
   return cell && { ...cell, ok: slateSpot(state, cell.x, cell.y, moving) === null, route: null, slate: kind, power };
+}
+
+/** What stands on a cell: the id of a slate or tower, `STONE`, or 0. */
+export const contentAt = (s: GameState, { x, y }: Point) => s.slates.find((o) => o.x === x && o.y === y)?.id ?? s.cells[cellIndex(x, y)];
+
+const fits = (hover: Hover | null, kind: CursorKind): CursorKind => (hover?.ok ? kind : 'blocked');
+
+function buildingCursor(state: GameState, cell: Point, hover: Hover | null): CursorKind {
+  const content = contentAt(state, cell);
+  if (content > 0) return 'use';
+  if (content === STONE) return isBuilding(state) ? 'stone' : 'plain';
+  return state.phase === 'place' ? fits(hover, 'place') : 'plain';
+}
+
+/** The pointer that says what a click on this cell does. */
+export function cursorAt({ state }: Game, cell: Point | null, hover: Hover | null, laying: Laying | null): CursorKind {
+  if (!cell) return 'plain';
+  return laying ? fits(hover, 'slate') : buildingCursor(state, cell, hover);
 }
 
 const touches = (route: readonly Point[], c: Point) => route.some((p) => Math.max(Math.abs(p.x - c.x), Math.abs(p.y - c.y)) <= 1);

@@ -8,7 +8,7 @@ import type { Difficulty } from './data/difficulty';
 import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
 import { waveFor, type CreepKind } from './data/waves';
-import { previewAt, previewSlate, type Hover, type Laying } from './preview';
+import { contentAt, cursorAt, previewAt, previewSlate, type Hover, type Laying } from './preview';
 import { View } from './render/view';
 import { remember } from './history';
 import { clearGame, loadGame, saveGame, recordEndless } from './save';
@@ -17,12 +17,12 @@ import { autoplay } from './sim/autoplay';
 import { nextMove, type BotStyle } from './sim/bot';
 import type { CombatEvent, Creep } from './sim/combat';
 import { Game, type Command } from './sim/game';
-import { cellIndex } from './sim/grid';
 import { recipesFor } from './sim/recipes';
 import { slateOffers } from './sim/slates';
 import { mergeResult } from './sim/round';
 import { STONE, type GameState, type Tower } from './sim/state';
 import { openBestiary } from './ui/bestiaryPage';
+import { boardCursor, installCursors } from './ui/cursors';
 import { h, pageIsOpen } from './ui/dom';
 import { openEnd } from './ui/endPage';
 import { Floaters } from './ui/floaters';
@@ -41,7 +41,6 @@ const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: '
 const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
 
 /** The id of the tower or slate on a cell, or what the cell holds. */
-const contentAt = (s: GameState, { x, y }: Point) => s.slates.find((o) => o.x === x && o.y === y)?.id ?? s.cells[cellIndex(x, y)];
 
 const BIG: readonly CreepKind[] = ['boss', 'final'];
 
@@ -67,6 +66,7 @@ export class App {
   /** The slate that the next click lays down. */
   private laying: Laying | null = null;
   private readonly input: Input;
+  private readonly showCursor;
   /** The cell steered with the arrow keys; moving the mouse takes over again. */
   private cursor: Point | null = null;
   private lastMouse: Position | null = null;
@@ -80,6 +80,8 @@ export class App {
 
   constructor(canvas: HTMLCanvasElement) {
     this.view = new View(canvas);
+    this.showCursor = boardCursor(canvas);
+    installCursors();
     this.game = new Game(1);
     this.hud = new Hud({
       send: (c) => this.send(c), select: (id) => this.select(id), setSpeed: () => this.nextSpeed(), togglePause: () => this.togglePause(),
@@ -315,10 +317,14 @@ export class App {
     if (mouse !== this.lastMouse) this.cursor = null;
     this.lastMouse = mouse;
     const at = this.cursor ?? (mouse ? this.view.pick(mouse.x, mouse.y) : null);
-    if (this.title) this.hover = null;
-    else if (this.laying) this.hover = previewSlate(this.game, at, this.laying);
-    else if (this.cursor) this.hover = previewAt(this.game, this.cursor, this.hover) ?? { ...this.cursor, ok: true, route: null };
-    else this.hover = mouse ? previewAt(this.game, this.view.pick(mouse.x, mouse.y), this.hover) : null;
+    this.hover = this.title ? null : this.hoverAt(at);
+    this.showCursor(this.input.drag ?? cursorAt(this.game, this.title || this.cursor ? null : at, this.hover, this.laying));
+  }
+
+  private hoverAt(at: Point | null): Hover | null {
+    if (this.laying) return previewSlate(this.game, at, this.laying);
+    const preview = previewAt(this.game, at, this.hover);
+    return this.cursor ? preview ?? { ...this.cursor, ok: true, route: null } : preview;
   }
 
   // --- Loop ---

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ARMOR_NAMES, ATTACK_NAMES, FACTORS, FINAL_COATS, typeFactor, type ArmorType, type AttackType } from '../src/data/armor';
-import { CASTLE_HP, DOWNGRADE_COST, MAX_WISH, medalFor, MEDALS, REPAIR_HP, repairCost, TESTS, TICK, wishCost } from '../src/data/balance';
+import { CASTLE_HP, DOWNGRADE_COST, MAX_WISH, medalFor, MEDALS, REPAIR_HP, repairCost, SIZE, TESTS, TICK, WAYPOINTS, wishCost } from '../src/data/balance';
 import { DIFFICULTY_ORDER, HASTE_FROM } from '../src/data/difficulty';
 import { SLATE_KINDS, slateCost, type SlateKind } from '../src/data/slates';
 import { testWave, waveFor, WAVES } from '../src/data/waves';
-import { previewAt, previewSlate } from '../src/preview';
+import { cursorAt, previewAt, previewSlate, type Laying } from '../src/preview';
 import { autoplay } from '../src/sim/autoplay';
 import { nextMove } from '../src/sim/bot';
 import { brokenRules } from '../src/sim/check';
@@ -298,5 +298,29 @@ describe('the preview under the mouse', () => {
     g.dispatch({ type: 'slate', slate: 'frost', ...cell });
     const after = previewAt(g, cell, laying);
     expect([after?.ok, after?.slate]).toEqual([false, undefined]);
+  });
+});
+
+describe('the pointer', () => {
+  const at = (g: Game, cell: { x: number; y: number } | null, laying: Laying | null = null) =>
+    cursorAt(g, cell, laying ? previewSlate(g, cell, laying) : previewAt(g, cell, null), laying);
+  const open = { x: 20, y: 25 }, reserved = { x: WAYPOINTS[1].x, y: WAYPOINTS[1].y };
+
+  it('says where a gem can go, and where not', () => {
+    const g = new Game(1);
+    expect([at(g, open), at(g, reserved), at(g, null)]).toEqual(['place', 'blocked', 'plain']);
+  });
+  it('tells towers from stones, and leaves empty ground alone after placing', () => {
+    const g = ready(['E1', 'B1', 'Q1', 'D1', 'P1']), s = g.state;
+    const cellOf = (i: number) => ({ x: i % SIZE, y: Math.floor(i / SIZE) });
+    const stone = cellOf(s.cells.indexOf(STONE)), tower = cellOf(s.cells.findIndex((c) => c > 0));
+    expect([at(g, tower), at(g, stone), at(g, open)]).toEqual(['use', 'stone', 'plain']);
+    s.phase = 'wave';
+    expect([at(g, tower), at(g, stone)]).toEqual(['use', 'plain']);
+  });
+  it('shows a slate only where it can lie', () => {
+    const g = ready(['E1', 'B1', 'Q1', 'D1', 'P1']), laying: Laying = { kind: 'frost', power: 2 };
+    const stone = g.state.cells.indexOf(STONE);
+    expect([at(g, { x: 10, y: 18 }, laying), at(g, { x: stone % SIZE, y: Math.floor(stone / SIZE) }, laying)]).toEqual(['slate', 'blocked']);
   });
 });

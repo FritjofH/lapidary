@@ -26,7 +26,7 @@ body:has(.book:not([hidden])) .dock { left: calc(50% + 196px); max-width: calc(1
 .sockets span { width: 34px; height: 34px; border: 1px solid #1a1008; box-shadow: inset 0 2px 5px #000a, 0 1px 0 #ffe2a026; background: #1a120a; border-radius: 50%; display: grid; place-items: center; }
 .sockets span.full { border-color: var(--brass); }
 .hand { display: flex; gap: 8px; max-width: 100%; overflow-x: auto; padding: 3px; }
-.card { width: 164px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.card { width: 164px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 6px; cursor: var(--cursor-use, pointer); }
 .card.on { border-color: var(--brass); box-shadow: 0 0 0 2px var(--brass), 0 0 18px #f0be5a80; }
 .card .top { display: flex; align-items: center; gap: 8px; line-height: 1.15; font-weight: 700; }
 .card p { font-size: 13px; line-height: 1.3; color: var(--dim); flex: 1; }
@@ -84,7 +84,7 @@ button.special { border-color: var(--brass); color: var(--brass); }
 
 .buy { display: flex; align-items: center; gap: 8px; line-height: 1.15; white-space: nowrap; }
 .buy .cost, .prompt .buy .cost { display: inline; color: var(--brass); font-size: 12px; }
-.buy:disabled { opacity: 0.5; cursor: default; }
+.buy:disabled { opacity: 0.5; cursor: var(--cursor-plain, default); }
 .prompt .armor { color: var(--brass); }
 .wishes { flex-direction: column; gap: 8px; }
 .wishes > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
