@@ -374,7 +374,7 @@ export class App {
     if (s.endless) { remember(s); recordEndless(s); }
     if (over) { this.finish(); return; }
     const mvp = s.towers.find((t) => t.id === this.game.lastMvp);
-    if (!s.endless && TESTS.includes(s.wave - 1)) { this.hud.toast(testLine(s), 'gold'); return; }
+    if (TESTS.includes(s.wave - 1)) { this.hud.toast(testLine(s), 'gold'); return; }
     this.hud.toast(`Wave ${s.wave - 1} is over.${mvp ? ` Best tower: ${TOWERS[mvp.kind].name}` : ''}`);
   }
 

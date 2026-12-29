@@ -3,41 +3,44 @@ import { WAVES } from '../data/waves';
 import type { Difficulty } from '../data/difficulty';
 import { nextMove, type BotStyle } from './bot';
 import { brokenRules } from './check';
-import { Game } from './game';
+import { Game, type Command } from './game';
 
 export interface WaveLog { wave: number; castle: number; leaks: number; seconds: number; level: number; pathLength: number }
 export interface GameLog { seed: number; won: boolean; wave: number; castle: number; waves: WaveLog[]; kinds: string[]; game: Game }
 
 const MAX_WAVE_SECONDS = 900;
 
-/** Plays one full game, checking the rules as it goes. Throws on the first broken one. */
-export function autoplay(seed: number, style: BotStyle, lastWave = WAVES.length, difficulty: Difficulty = 'normal', endless = false): GameLog {
+function check(game: Game, when: string) {
+  const { seed, wave } = game.state, bad = brokenRules(game);
+  if (bad.length > 0) throw new Error(`Seed ${seed}, wave ${wave}, ${when}: ${bad.join('; ')}`);
+}
+
+function make(game: Game, move: Command) {
+  const { seed, wave } = game.state, error = game.dispatch(move);
+  if (error) throw new Error(`Seed ${seed}, wave ${wave}: ${JSON.stringify(move)} was refused: ${error}`);
+  if (move.type !== 'place') check(game, move.type);
+}
+
+function fight(game: Game): WaveLog {
+  const s = game.state, { wave, leaks } = s;
+  let ticks = 0;
+  for (; s.phase === 'wave'; ticks++) {
+    game.tick();
+    game.combat!.events.length = 0;
+    if (ticks * TICK > MAX_WAVE_SECONDS) throw new Error(`Seed ${s.seed}: wave ${wave} never ended`);
+  }
+  check(game, 'after the wave');
+  return { wave, castle: s.castle, leaks: s.leaks - leaks, seconds: ticks * TICK, level: s.level, pathLength: game.combat!.ground.length };
+}
+
+/** Plays one full game, checking the rules as it goes. Throws on the first broken one. With a `lastWave` past the last boss, a winner goes on in endless mode. */
+export function autoplay(seed: number, style: BotStyle, lastWave = WAVES.length, difficulty: Difficulty = 'normal'): GameLog {
   const game = Game.begin(seed, difficulty), s = game.state, waves: WaveLog[] = [];
-  const check = (when: string) => {
-    const bad = brokenRules(game);
-    if (bad.length > 0) throw new Error(`Seed ${seed}, wave ${s.wave}, ${when}: ${bad.join('; ')}`);
-  };
-  while (s.phase !== 'lost' && s.wave <= lastWave) {
-    if (s.phase === 'won') {
-      if (!endless) break;
-      game.dispatch({ type: 'endless' });
-    }
-    const move = nextMove(game, style);
-    if (move) {
-      const error = game.dispatch(move);
-      if (error) throw new Error(`Seed ${seed}, wave ${s.wave}: ${JSON.stringify(move)} was refused: ${error}`);
-      if (move.type !== 'place') check(move.type);
-      continue;
-    }
-    const wave = s.wave, leaks = s.leaks;
-    let ticks = 0;
-    for (; s.phase === 'wave'; ticks++) {
-      game.tick();
-      game.combat!.events.length = 0;
-      if (ticks * TICK > MAX_WAVE_SECONDS) throw new Error(`Seed ${seed}: wave ${wave} never ended`);
-    }
-    check('after the wave');
-    waves.push({ wave, castle: s.castle, leaks: s.leaks - leaks, seconds: ticks * TICK, level: s.level, pathLength: game.combat!.ground.length });
+  const over = () => s.phase === 'lost' || s.wave > lastWave || (s.phase === 'won' && lastWave === WAVES.length);
+  while (!over()) {
+    const move: Command | null = s.phase === 'won' ? { type: 'endless' } : nextMove(game, style);
+    if (move) make(game, move);
+    else waves.push(fight(game));
   }
   return { seed, won: s.phase === 'won' || s.endless, wave: s.wave, castle: s.castle, waves, kinds: s.towers.map((t) => t.kind), game };
 }

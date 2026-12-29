@@ -42,7 +42,7 @@ describe('going on after the win', () => {
     expect(loadGame()).toBeNull();
   });
   it('lets the bot play until it falls, without breaking a rule', () => {
-    const log = autoplay(1, 'planner', 999, 'easy', true);
+    const log = autoplay(1, 'planner', 999, 'easy');
     expect([log.won, log.game.state.phase]).toEqual([true, 'lost']);
     expect(log.wave).toBeGreaterThan(WAVES.length);
     expect(log.game.state.tests).toHaveLength(3);

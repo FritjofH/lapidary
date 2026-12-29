@@ -96,7 +96,7 @@ export class Game {
   private endWave() {
     if (this.testing) this.scoreTest(Math.round(this.combat!.testScore));
     else this.award();
-    if (!this.testing && !this.state.endless && TESTS.includes(this.state.wave)) this.combat = new Combat(this.state, testWave(this.state.wave), new Track(this.route));
+    if (!this.testing && TESTS.includes(this.state.wave)) this.combat = new Combat(this.state, testWave(this.state.wave), new Track(this.route));
     else this.advance();
   }
 
