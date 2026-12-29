@@ -1,0 +1,146 @@
+import { DurableObject } from 'cloudflare:workers';
+import { isDifficulty, isMode, makeCode, readCode, readMessage, type FromRelay, type Stamped } from '../../src/net/messages';
+import { BEAT_MS, newRoom, Room, type Saved } from './room';
+
+const DAY = 24 * 60 * 60 * 1000;
+/** Messages a player may send in a second, and how many can be saved up. */
+const RATE = 20, BURST = 60;
+
+const dice = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+
+/** One room. It sleeps while nobody sends anything, without losing the connections. */
+export class GameRoom extends DurableObject<Env> {
+  private room: Room | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly allowance = new Map<WebSocket, { left: number; at: number }>();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS moves (n INTEGER PRIMARY KEY, move TEXT NOT NULL)');
+    const saved = ctx.storage.kv.get<Saved>('room');
+    if (saved) this.open(saved);
+  }
+
+  private open(saved: Saved) {
+    const { storage } = this.ctx;
+    this.room = new Room(saved, {
+      send: (key, message) => this.sockets(key).forEach((ws) => ws.send(JSON.stringify(message satisfies FromRelay))),
+      here: () => new Set(this.sockets().map((ws) => ws.deserializeAttachment() as string)),
+      save: (s) => storage.kv.put('room', s),
+      append: (m) => { storage.sql.exec('INSERT INTO moves (n, move) VALUES (?, ?)', m.n, JSON.stringify(m)); },
+      movesFrom: (n) => storage.sql.exec<{ move: string }>('SELECT move FROM moves WHERE n >= ? ORDER BY n', n).toArray().map((r) => JSON.parse(r.move) as Stamped),
+      clock: (on) => this.clock(on),
+    });
+  }
+
+  /** The open connections of players who said hello, or those of one player. */
+  private sockets(key?: string) {
+    return this.ctx.getWebSockets().filter((ws) => {
+      const owner = ws.deserializeAttachment() as string | null;
+      return ws.readyState === WebSocket.OPEN && owner !== null && (key === undefined || owner === key);
+    });
+  }
+
+  private clock(on: boolean) {
+    if (on === (this.timer !== null)) return;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = on ? setInterval(() => this.room?.beat(), BEAT_MS) : null;
+  }
+
+  /** False when the code is taken. */
+  async create(...args: Parameters<typeof newRoom>): Promise<boolean> {
+    if (this.room) return false;
+    const saved = newRoom(...args);
+    this.ctx.storage.kv.put('room', saved);
+    this.open(saved);
+    await this.ctx.storage.setAlarm(Date.now() + DAY);
+    return true;
+  }
+
+  override async fetch(): Promise<Response> {
+    if (!this.room) return new Response('No such room', { status: 404 });
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(null);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  override webSocketMessage(ws: WebSocket, text: string | ArrayBuffer) {
+    const message = this.allowed(ws) ? readMessage(text) : null, key = ws.deserializeAttachment() as string | null;
+    if (!message || !this.room) { ws.close(1008, 'Not understood'); return; }
+    if (message.t !== 'hello') { if (key) this.room.handle(key, message); return; }
+    // A reload can be faster than the end of the old connection.
+    for (const old of this.sockets(message.key)) if (old !== ws) { old.serializeAttachment(null); old.close(1000, 'Opened elsewhere'); }
+    ws.serializeAttachment(message.key);
+    const refused = this.room.hello(message);
+    if (!refused) return;
+    ws.serializeAttachment(null);
+    ws.send(JSON.stringify({ t: 'no', why: refused } satisfies FromRelay));
+    ws.close(1000, 'Refused');
+  }
+
+  private allowed(ws: WebSocket) {
+    const now = Date.now(), a = this.allowance.get(ws) ?? { left: BURST, at: now };
+    a.left = Math.min(BURST, a.left + ((now - a.at) / 1000) * RATE) - 1;
+    a.at = now;
+    this.allowance.set(ws, a);
+    return a.left >= 0;
+  }
+
+  override webSocketClose(ws: WebSocket) { this.drop(ws); }
+  override webSocketError(ws: WebSocket) { this.drop(ws); }
+
+  private drop(ws: WebSocket) {
+    const key = ws.deserializeAttachment() as string | null;
+    ws.serializeAttachment(null);
+    this.allowance.delete(ws);
+    if (key) this.room?.gone(key);
+  }
+
+  /** A day later the room goes, unless somebody is still in it. */
+  override async alarm() {
+    if (this.sockets().length > 0) { await this.ctx.storage.setAlarm(Date.now() + DAY); return; }
+    this.room = null;
+    await this.ctx.storage.deleteAll();
+  }
+}
+
+function originAllowed(origin: string | null, env: Env): boolean {
+  if (origin === env.PAGE) return true;
+  try { return ['localhost', '127.0.0.1'].includes(new URL(origin ?? '').hostname); } catch { return false; }
+}
+
+const roomOf = (env: Env, code: string) => env.ROOMS.get(env.ROOMS.idFromName(code));
+
+async function createRoom(request: Request, env: Env): Promise<Response> {
+  const { mode, difficulty } = await request.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  if (!isMode(mode) || !isDifficulty(difficulty)) return new Response('Bad request', { status: 400 });
+  for (let tries = 0; tries < 5; tries++) {
+    const code = makeCode(dice);
+    if (await roomOf(env, code).create(code, mode, difficulty, Math.floor(dice() * 2 ** 32))) return Response.json({ code });
+  }
+  return new Response('No free code', { status: 503 });
+}
+
+function route(request: Request, env: Env): Response | Promise<Response> {
+  const { pathname } = new URL(request.url), code = readCode(pathname);
+  if (pathname === '/rooms' && request.method === 'POST') return createRoom(request, env);
+  if (pathname.startsWith('/rooms/') && code && request.headers.get('Upgrade') === 'websocket') return roomOf(env, code).fetch(request);
+  return new Response('Not found', { status: 404 });
+}
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const origin = request.headers.get('Origin');
+    if (!originAllowed(origin, env)) return new Response('Not allowed', { status: 403 });
+    const { success } = await env.LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'local' });
+    if (!success) return new Response('Too many requests', { status: 429 });
+    const cors = { 'Access-Control-Allow-Origin': origin!, 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin' };
+    if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
+    const response = await route(request, env);
+    if (response.status === 101) return response;
+    const open = new Response(response.body, response);
+    for (const [name, value] of Object.entries(cors)) open.headers.set(name, value);
+    return open;
+  },
+} satisfies ExportedHandler<Env>;

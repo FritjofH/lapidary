@@ -1,0 +1,84 @@
+import { DIFFICULTIES, type Difficulty } from '../data/difficulty';
+
+/** Raise this when two versions can no longer play together: other messages, or other rules of the game. */
+export const PROTOCOL = 1;
+export const MOST_PLAYERS = 4;
+export const NAME = { shortest: 3, longest: 8 };
+
+/** `vs`: everyone has a maze of their own. `coop`: all build one maze. */
+export type Mode = 'vs' | 'coop';
+export interface Score { wave: number; castle: number; kills: number; damage: number; state: 'playing' | 'won' | 'lost' }
+export interface Player { seat: number; name: string; here: boolean; score: Score | null }
+export interface RoomInfo { code: string; mode: Mode; difficulty: Difficulty; seed: number; started: boolean; players: Player[]; speed: number; paused: boolean }
+
+/** A move of the game. The relay passes it on without looking inside. */
+export type Move = { type: string };
+/** `tick` says when it happens, and `n` counts the moves of a room from 0. */
+export interface Stamped { n: number; tick: number; seat: number; move: Move }
+
+export interface Hello { t: 'hello'; v: number; name: string; key: string; moves: number; tick: number }
+export type ToRelay =
+  | Hello
+  | { t: 'start' }
+  | { t: 'move'; move: Move }
+  | { t: 'score'; score: Score }
+  | { t: 'pace'; speed: number; paused: boolean }
+  /** A wave began or ended in this player's copy of the game. `print` is the fingerprint after it. */
+  | { t: 'running'; wave: number }
+  | { t: 'rest'; wave: number; print: string }
+  | { t: 'leave' };
+
+export type FromRelay =
+  | { t: 'room'; room: RoomInfo; you: number }
+  | { t: 'moves'; list: Stamped[]; tick: number }
+  | { t: 'tick'; tick: number }
+  /** This copy went its own way: build it again from the moves. */
+  | { t: 'again' }
+  | { t: 'no'; why: string };
+
+type Fields = Record<string, unknown>;
+type Check = (v: unknown) => boolean;
+const whole = (min: number, max: number): Check => (v) => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
+const matches = (v: unknown, shape: Record<string, Check>): v is Fields =>
+  typeof v === 'object' && v !== null && Object.entries(shape).every(([key, ok]) => ok((v as Fields)[key]));
+
+const FAR = 1e9, wave = whole(0, 999);
+export const isName: Check = (v) => typeof v === 'string' && new RegExp(`^[\\p{L}\\p{N}]{${NAME.shortest},${NAME.longest}}$`, 'u').test(v);
+export const isMode = (v: unknown): v is Mode => v === 'vs' || v === 'coop';
+export const isDifficulty = (v: unknown): v is Difficulty => typeof v === 'string' && Object.hasOwn(DIFFICULTIES, v);
+const SCORE: Record<string, Check> = {
+  wave, castle: whole(0, FAR), kills: whole(0, FAR), damage: (v) => Number.isFinite(v) && (v as number) >= 0,
+  state: (v) => v === 'playing' || v === 'won' || v === 'lost',
+};
+
+const SHAPES: Record<ToRelay['t'], Record<string, Check>> = {
+  hello: { v: whole(0, FAR), name: isName, key: (v) => typeof v === 'string' && /^[\w-]{16,64}$/.test(v), moves: whole(0, FAR), tick: whole(0, FAR) },
+  start: {}, leave: {},
+  move: { move: (v) => matches(v, { type: (t) => typeof t === 'string' }) },
+  score: { score: (v) => matches(v, SCORE) },
+  pace: { speed: whole(1, 8), paused: (v) => typeof v === 'boolean' },
+  running: { wave },
+  rest: { wave, print: (v) => typeof v === 'string' && v.length <= 16 },
+};
+
+/** The longest message a player may send. */
+const LONGEST = 1000;
+
+/** Reads what a player sent. Null for anything that is not a proper message. */
+export function readMessage(text: unknown): ToRelay | null {
+  if (typeof text !== 'string' || text.length > LONGEST) return null;
+  let v: unknown;
+  try { v = JSON.parse(text); } catch { return null; }
+  const kind = (v as { t?: unknown } | null)?.t;
+  return typeof kind === 'string' && Object.hasOwn(SHAPES, kind) && matches(v, SHAPES[kind as ToRelay['t']]) ? (v as unknown as ToRelay) : null;
+}
+
+const WORDS = ['AGATE', 'AMBER', 'BERYL', 'CORAL', 'JADE', 'ONYX', 'OPAL', 'PEARL', 'QUARTZ', 'RUBY', 'TOPAZ', 'ZIRCON'];
+/** A code that is easy to say out loud, such as RUBY-4821. `dice` gives numbers from 0 up to 1. */
+export const makeCode = (dice: () => number) => `${WORDS[Math.floor(dice() * WORDS.length)]}-${1000 + Math.floor(dice() * 9000)}`;
+
+/** Finds the code in what somebody typed or pasted, also without the dash or as a whole link. */
+export function readCode(text: string): string | null {
+  const found = /([a-z]+)[\s-]*(\d{4})\s*$/i.exec(text.trim()), word = found?.[1].toUpperCase();
+  return found && WORDS.includes(word!) ? `${word}-${found[2]}` : null;
+}
