@@ -3,6 +3,7 @@ import { isDifficulty, isMode, makeCode, readCode, readMessage, type FromRelay, 
 import { isDay, isList, LONGEST_ENTRY } from '../../src/net/scores';
 import { Board } from './board';
 import { Bucket } from './bucket';
+import { faultCode, guarded, isFaultCode } from './faults';
 import { BEAT_MS, newRoom, Room, wake, type Saved } from './room';
 
 export { Board };
@@ -32,8 +33,10 @@ export class GameRoom extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    const saved = ctx.storage.kv.get<Saved>('room');
-    if (saved) this.open(wake(saved, this.moves('ORDER BY n DESC LIMIT 1')[0]));
+    guarded('wake-room', () => {
+      const saved = ctx.storage.kv.get<Saved>('room');
+      if (saved) this.open(wake(saved, this.moves('ORDER BY n DESC LIMIT 1')[0]));
+    });
   }
 
   private moves(which: string, ...values: number[]) {
@@ -64,13 +67,15 @@ export class GameRoom extends DurableObject<Env> {
   private clock(on: boolean) {
     if (on === (this.timer !== null)) return;
     if (this.timer) clearInterval(this.timer);
-    this.timer = on ? setInterval(() => this.room?.beat(), BEAT_MS) : null;
+    this.timer = on ? setInterval(() => guarded('clock', () => this.room?.beat()), BEAT_MS) : null;
   }
 
-  async ticket(key: string) { return this.room?.ticket(key) ?? null; }
+  async ticket(key: string) { return guarded('ticket', () => this.room?.ticket(key) ?? null); }
 
   /** False when the code is taken. */
-  async create(...args: Parameters<typeof newRoom>): Promise<boolean> {
+  async create(...args: Parameters<typeof newRoom>): Promise<boolean> { return guarded('create-room', () => this.begin(...args)); }
+
+  private async begin(...args: Parameters<typeof newRoom>): Promise<boolean> {
     if (this.room) return false;
     const saved = newRoom(...args);
     // Only here: a guessed code must not leave anything behind.
@@ -81,7 +86,9 @@ export class GameRoom extends DurableObject<Env> {
     return true;
   }
 
-  override async fetch(): Promise<Response> {
+  override async fetch(): Promise<Response> { return guarded('join-room', () => this.admit()); }
+
+  private admit(): Response {
     if (!this.room) return new Response('No such room', { status: 404 });
     this.closeSilent();
     if (this.ctx.getWebSockets().length >= MOST_SOCKETS) return new Response('Too many connections', { status: 429 });
@@ -91,7 +98,9 @@ export class GameRoom extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  override webSocketMessage(ws: WebSocket, text: string | ArrayBuffer) {
+  override webSocketMessage(ws: WebSocket, text: string | ArrayBuffer) { guarded('message', () => this.hear(ws, text)); }
+
+  private hear(ws: WebSocket, text: string | ArrayBuffer) {
     const message = readMessage(text), allowed = this.allowed(ws, message?.t === 'point' || message?.t === 'ping' ? message.t : 'rest');
     const understood = allowed && message && this.take(ws, message);
     if (!understood) ws.close(1008, 'Not understood');
@@ -137,8 +146,8 @@ export class GameRoom extends DurableObject<Env> {
     return buckets[kind].take();
   }
 
-  override webSocketClose(ws: WebSocket) { this.drop(ws); }
-  override webSocketError(ws: WebSocket) { this.drop(ws); }
+  override webSocketClose(ws: WebSocket) { guarded('goodbye', () => this.drop(ws)); }
+  override webSocketError(ws: WebSocket) { guarded('goodbye', () => this.drop(ws)); }
 
   private drop(ws: WebSocket) {
     const { key } = tagOf(ws);
@@ -147,8 +156,10 @@ export class GameRoom extends DurableObject<Env> {
     if (key) this.room?.gone(key);
   }
 
+  override async alarm() { await guarded('alarm', () => this.expire()); }
+
   /** A day later the room goes, unless somebody is still in it. */
-  override async alarm() {
+  private async expire() {
     if (this.sockets().length > 0) { await this.ctx.storage.setAlarm(Date.now() + DAY); return; }
     this.room = null;
     await this.ctx.storage.deleteAll();
@@ -210,7 +221,8 @@ async function createRoom(request: Request, env: Env): Promise<Response> {
 
 function join(url: URL, request: Request, env: Env): Response | Promise<Response> {
   const code = readCode(url.pathname), joins = request.headers.get('Upgrade') === 'websocket';
-  return code && joins ? roomOf(env, code).fetch(request) : new Response('Not found', { status: 404 });
+  // Not the address that was asked for: Cloudflare writes it down next to an error.
+  return code && joins ? roomOf(env, code).fetch(new Request('https://room/', request)) : new Response('Not found', { status: 404 });
 }
 
 const ROUTES: [method: string, path: RegExp, run: (url: URL, request: Request, env: Env) => Response | Promise<Response>][] = [
@@ -225,18 +237,31 @@ function route(request: Request, env: Env): Response | Promise<Response> {
   return found ? found[2](url, request, env) : new Response('Not found', { status: 404 });
 }
 
+async function answer(request: Request, env: Env): Promise<Response> {
+  const origin = request.headers.get('Origin');
+  if (!originAllowed(origin, env)) return new Response('Not allowed', { status: 403 });
+  const { success } = await env.LIMIT.limit({ key: visitor(request.headers.get('CF-Connecting-IP')) });
+  if (!success) return new Response('Too many requests', { status: 429 });
+  const cors = { 'Access-Control-Allow-Origin': origin!, 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin', 'X-Content-Type-Options': 'nosniff' };
+  if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
+  const response = await route(request, env);
+  if (response.status === 101) return response;
+  const open = new Response(response.body, response);
+  for (const [name, value] of Object.entries(cors)) open.headers.set(name, value);
+  return open;
+}
+
+/** An error from a room or the board has been written down there. The board writes down the rest (see `guarded`). */
+async function report(error: unknown, env: Env) {
+  if (error instanceof Error && isFaultCode(error.message)) return;
+  await board(env).report(faultCode('request', error)).catch(() => {});
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
-    const origin = request.headers.get('Origin');
-    if (!originAllowed(origin, env)) return new Response('Not allowed', { status: 403 });
-    const { success } = await env.LIMIT.limit({ key: visitor(request.headers.get('CF-Connecting-IP')) });
-    if (!success) return new Response('Too many requests', { status: 429 });
-    const cors = { 'Access-Control-Allow-Origin': origin!, 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin', 'X-Content-Type-Options': 'nosniff' };
-    if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
-    const response = await route(request, env);
-    if (response.status === 101) return response;
-    const open = new Response(response.body, response);
-    for (const [name, value] of Object.entries(cors)) open.headers.set(name, value);
-    return open;
+    try { return await answer(request, env); } catch (error) {
+      await report(error, env);
+      return new Response('Something went wrong', { status: 500 });
+    }
   },
 } satisfies ExportedHandler<Env>;

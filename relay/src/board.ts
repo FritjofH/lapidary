@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { Game } from '../../src/sim/game';
 import { judge, judgeAlone, judgeDaily, readEntry, weigh, type Entry, type List, type Row, type Verdict } from '../../src/net/scores';
 import { readCode } from '../../src/net/messages';
+import { guarded, isFaultCode } from './faults';
 
 const KEPT = 100, DAYS_KEPT = 7, DAY = 24 * 60 * 60 * 1000;
 interface Judged { names: string; verdict: Verdict | null }
@@ -13,18 +14,23 @@ const isAbout = (day: string, now = Date.now()) => Math.abs(Date.parse(day) - no
 export class Board extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS scores (
+    guarded('open-board', () => ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS scores (
       list TEXT NOT NULL, day TEXT NOT NULL, game TEXT NOT NULL, names TEXT NOT NULL, row TEXT NOT NULL,
-      a INTEGER, b INTEGER, c INTEGER, d INTEGER, e INTEGER, f INTEGER, PRIMARY KEY (list, day, game))`);
+      a INTEGER, b INTEGER, c INTEGER, d INTEGER, e INTEGER, f INTEGER, PRIMARY KEY (list, day, game))`));
   }
 
   /** The place on the list from 1, 0 when it did not make the list, or null when the entry is no good. */
-  async submit(text: string): Promise<number | null> {
+  async submit(text: string): Promise<number | null> { return guarded('submit', () => this.enter(text)); }
+
+  /** Writes down an error of the relay outside this object. */
+  async report(code: string) { if (isFaultCode(code)) console.error(code); }
+
+  private async enter(text: string): Promise<number | null> {
     const entry = readEntry(text), judged = entry && (await this.judge(entry));
     if (!judged?.verdict) return null;
     const list = entry!.kind, day = entry!.kind === 'daily' ? entry!.day : '';
     this.write(list, day, { ...judged, verdict: judged.verdict });
-    return this.top(list, day).then((rows) => rows.findIndex((r) => r.game === judged.verdict!.game) + 1);
+    return this.read(list, day).findIndex((r) => r.game === judged.verdict!.game) + 1;
   }
 
   private judge(e: Entry): Judged | Promise<Judged | null> | null {
@@ -52,7 +58,9 @@ export class Board extends DurableObject<Env> {
     sql.exec("DELETE FROM scores WHERE day <> '' AND day < ?", new Date(Date.now() - DAYS_KEPT * DAY).toISOString().slice(0, 10));
   }
 
-  async top(list: List, day: string): Promise<(Row & { game: string })[]> {
+  async top(list: List, day: string): Promise<(Row & { game: string })[]> { return guarded('toplist', () => this.read(list, day)); }
+
+  private read(list: List, day: string): (Row & { game: string })[] {
     return this.ctx.storage.sql.exec<{ game: string; names: string; row: string }>(
       'SELECT game, names, row FROM scores WHERE list = ? AND day = ? ORDER BY a DESC, b DESC, c DESC, d DESC, e DESC, f DESC, rowid LIMIT ?', list, day, KEPT)
       .toArray().map(({ game, names, row }) => ({ game, names, ...(JSON.parse(row) as Omit<Row, 'names'>) }));

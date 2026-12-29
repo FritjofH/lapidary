@@ -10,9 +10,10 @@
     { "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
     { "name": "CREATE", "namespace_id": "1002", "simple": { "limit": 6, "period": 60 } }
   ],
-  // No second public address for every upload, and no logs, which would hold the addresses of players.
+  // No second public address for every upload.
   "preview_urls": false,
-  "observability": { "enabled": false },
+  // Only errors, as codes (src/faults.ts). A log of every request would hold the addresses of players.
+  "observability": { "redact_query_string": true, "logs": { "enabled": true, "invocation_logs": false } },
   // The only page that may use the relay, besides localhost.
   "vars": { "PAGE": "https://fritjofh.github.io", "LOCAL": "" }
 }
