@@ -58,6 +58,8 @@ function statCell(name: string, base: number, now: number, text = fmt) {
 
 export class Hud {
   readonly root = h('div', { style: 'display:contents' });
+  /** Panels along the right edge. */
+  readonly side = h('div', { class: 'side' });
   private readonly wave = h('b');
   private readonly waveHint = h('small');
   private readonly vault = h('b');
@@ -83,6 +85,7 @@ export class Hud {
     this.dock = new Dock({ ...on, wish: () => this.toggleWish() });
     this.waveInfo = new WaveInfo(() => on.bestiary());
     this.meter = new Meter((id) => on.select(id));
+    this.side.append(this.info, this.meter.root);
     this.root.append(
       h('div', { class: 'hud' },
         h('div', { class: 'group' },
@@ -94,7 +97,7 @@ export class Hud {
           h('button', { title: 'Recipe book (B)', onclick: () => on.toggleBook() }, 'Recipes ', h('kbd', {}, 'B')), this.speed, this.pause,
           h('button', { class: 'icon', title: 'Menu (Esc)', 'aria-label': 'Menu', onclick: () => on.menu() }, '☰'))),
       this.waveInfo.root,
-      h('div', { class: 'side' }, this.info, this.meter.root), this.dock.root);
+      this.side, this.dock.root);
   }
 
   /** Opens or closes the row of things to wish for, or strengthens the wish already made. */

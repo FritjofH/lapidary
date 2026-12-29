@@ -10,6 +10,9 @@ import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
 import { PACKRAT, type CreepKind } from './data/waves';
 import { contentAt, cursorAt, previewAt, previewSlate, type Hover, type Laying } from './preview';
+import { Race } from './race';
+import { Link, relayAddress } from './net/link';
+import { myName, seatHere } from './net/me';
 import { View } from './render/view';
 import { remember } from './history';
 import { clearGame, loadGame, saveGame, recordEndless } from './save';
@@ -34,6 +37,7 @@ import { Hud } from './ui/hud';
 import { openNewGame } from './ui/newGamePage';
 import { createRecipeBook } from './ui/recipeBook';
 import { discover } from './ui/recipeModel';
+import { invitedTo, openTogether } from './ui/roomPage';
 import { openSettings } from './ui/settingsPage';
 import { openStats } from './ui/statsPage';
 
@@ -61,6 +65,7 @@ export class App {
   private readonly book;
   private readonly ui = document.getElementById('ui')!;
   private title: HTMLElement | null = null;
+  private race: Race | null = null;
   private selected: number | null = null;
   private stone: Point | null = null;
   private hover: Hover | null = null;
@@ -104,7 +109,10 @@ export class App {
     if (bot) {
       this.bot = bot;
       this.play(new Game(bot.seed));
-    } else this.showTitle();
+    } else {
+      this.showTitle();
+      this.followInvitation();
+    }
     const loop = (now: number) => {
       this.smooth.add(now - this.last);
       this.frame(Math.min(0.1, (now - this.last) / 1000));
@@ -117,6 +125,8 @@ export class App {
   // --- Screens ---
 
   showTitle() {
+    this.race?.leave();
+    this.race = null;
     this.reset(autoplay(7, 'planner', 13).game);
     this.hud.root.remove();
     this.book.root.remove();
@@ -129,11 +139,33 @@ export class App {
       h('nav', {},
         saved && item(`Continue at wave ${saved.wave}`, () => this.play(Game.load(saved)), true),
         item('New game', () => this.newGame(saved !== null), !saved),
+        relayAddress() !== '' && item('Play together', () => this.openTogether(null)),
         item('Daily game', () => openDaily({ hasSave: saved !== null, onStart: (game) => this.play(game) })),
         item('How to play', () => openHelp()),
         h('div', { class: 'pair' }, item('Bestiary', () => openBestiary()), item('Statistics', () => openStats())),
         item('Settings', () => openSettings())));
     this.ui.append(this.title);
+  }
+
+  private openTogether(code: string | null) { openTogether({ code, onStart: (link) => this.startRace(link) }); }
+
+  /** Opened with the code of a room in the address: back into a game that runs, or to the door of a new one. */
+  private followInvitation() {
+    const code = invitedTo();
+    if (code === null || relayAddress() === '') return;
+    if (seatHere(code) === null) { this.openTogether(code); return; }
+    Link.join(code, myName()).then((link) => {
+      if (link.room!.started) { this.startRace(link); return; }
+      link.close();
+      this.openTogether(code);
+    }, () => this.openTogether(code));
+  }
+
+  private startRace(link: Link) {
+    const race = new Race(link);
+    this.play(race.game());
+    this.race = race;
+    this.hud.side.prepend(race.panel.root);
   }
 
   private newGame(hasSave: boolean) {
@@ -160,7 +192,7 @@ export class App {
 
   private openMenu() {
     audio.play('click');
-    openSettings({ onAbandon: () => { clearGame(); this.leave(); } });
+    openSettings({ onAbandon: () => { if (!this.race) clearGame(); this.leave(); } });
   }
 
   /** Back to the title, closing whatever page is open. */
@@ -206,7 +238,8 @@ export class App {
     const { towers, slates } = this.game.state;
     this.laying = this.swapping = null;
     if (![...towers, ...slates].some((t) => t.id === this.selected)) this.selected = null;
-    if (!this.bot) saveGame(this.game.state);
+    if (this.race) this.race.save(this.game.state);
+    else if (!this.bot) saveGame(this.game.state);
     this.refreshHover();
     this.book.refresh();
   }
@@ -357,6 +390,7 @@ export class App {
     this.input.forEachPan((right, down) => this.view.pan(right, down, dt));
     this.refreshHover();
     if (this.title) this.view.drift(dt);
+    this.race?.update(this.game.state, dt);
     this.view.render(this.game, { dt, alpha: running ? this.debt / TICK : 0, selected: this.selected, hover: this.hover });
     this.drainEvents();
     if (!this.title) this.hud.update({ game: this.game, selected: this.selected, stone: this.stone, laying: this.laying, speed: this.bot?.speed ?? this.speed, paused: this.paused });
@@ -410,13 +444,15 @@ export class App {
     const s = this.game.state;
     audio.play(s.phase === 'won' ? 'win' : 'lose');
     if (this.bot) return;
-    clearGame();
+    if (!this.race) clearGame();
     remember(s);
-    openEnd(s, { onAgain: () => this.play(s.daily ? dailyGame(s.daily) : freshGame(s.difficulty)), onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
+    const again = () => this.play(s.daily ? dailyGame(s.daily) : freshGame(s.difficulty));
+    openEnd(s, { onAgain: this.race ? undefined : again, standings: this.race?.panel.root, onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
   }
 
   private goEndless() {
     this.send({ type: 'endless' });
+    if (this.race) this.hud.side.prepend(this.race.panel.root);
     this.hud.toast('Endless mode: every wave is tougher than the last.', 'gold');
   }
 

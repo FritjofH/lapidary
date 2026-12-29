@@ -16,10 +16,13 @@ export type Move = { type: string };
 /** `tick` says when it happens, and `n` counts the moves of a room from 0. */
 export interface Stamped { n: number; tick: number; seat: number; move: Move }
 
-export interface Hello { t: 'hello'; v: number; name: string; key: string; moves: number; tick: number }
+/** `spare` is for a key from an earlier visit: it may only take a seat where nobody sits now. */
+export interface Hello { t: 'hello'; v: number; name: string; key: string; spare: boolean; moves: number; tick: number }
 export type ToRelay =
   | Hello
   | { t: 'start' }
+  /** The first player shows somebody the door, before the start. */
+  | { t: 'remove'; seat: number }
   | { t: 'move'; move: Move }
   | { t: 'score'; score: Score }
   | { t: 'pace'; speed: number; paused: boolean }
@@ -52,8 +55,9 @@ const SCORE: Record<string, Check> = {
 };
 
 const SHAPES: Record<ToRelay['t'], Record<string, Check>> = {
-  hello: { v: whole(0, FAR), name: isName, key: (v) => typeof v === 'string' && /^[\w-]{16,64}$/.test(v), moves: whole(0, FAR), tick: whole(0, FAR) },
+  hello: { v: whole(0, FAR), name: isName, key: (v) => typeof v === 'string' && /^[\w-]{16,64}$/.test(v), spare: (v) => typeof v === 'boolean', moves: whole(0, FAR), tick: whole(0, FAR) },
   start: {}, leave: {},
+  remove: { seat: whole(0, MOST_PLAYERS - 1) },
   move: { move: (v) => matches(v, { type: (t) => typeof t === 'string' }) },
   score: { score: (v) => matches(v, SCORE) },
   pace: { speed: whole(1, 8), paused: (v) => typeof v === 'boolean' },
@@ -74,11 +78,11 @@ export function readMessage(text: unknown): ToRelay | null {
 }
 
 const WORDS = ['AGATE', 'AMBER', 'BERYL', 'CORAL', 'JADE', 'ONYX', 'OPAL', 'PEARL', 'QUARTZ', 'RUBY', 'TOPAZ', 'ZIRCON'];
-/** A code that is easy to say out loud, such as RUBY-4821. `dice` gives numbers from 0 up to 1. */
-export const makeCode = (dice: () => number) => `${WORDS[Math.floor(dice() * WORDS.length)]}-${1000 + Math.floor(dice() * 9000)}`;
+/** A code that is easy to say out loud, such as RUBY-482107. Ten million of them make guessing hopeless. `dice` gives numbers from 0 up to 1. */
+export const makeCode = (dice: () => number) => `${WORDS[Math.floor(dice() * WORDS.length)]}-${100_000 + Math.floor(dice() * 900_000)}`;
 
 /** Finds the code in what somebody typed or pasted, also without the dash or as a whole link. */
 export function readCode(text: string): string | null {
-  const found = /([a-z]+)[\s-]*(\d{4})\s*$/i.exec(text.trim()), word = found?.[1].toUpperCase();
+  const found = /([a-z]+)[\s-]*(\d{6})\s*$/i.exec(text.trim()), word = found?.[1].toUpperCase();
   return found && WORDS.includes(word!) ? `${word}-${found[2]}` : null;
 }

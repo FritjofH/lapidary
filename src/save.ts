@@ -82,12 +82,16 @@ function write(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Blocked or full: the game goes on unsaved. */ }
 }
 
-export function saveGame(state: GameState): void {
-  if (isBuilding(state)) write(SAVE_KEY, state);
+/** Races have a save of their own, so that they leave a solo game alone. */
+export type Slot = '' | `race.${string}`;
+const slotKey = (slot: Slot) => (slot ? `lapidary.${slot}` : SAVE_KEY);
+
+export function saveGame(state: GameState, slot: Slot = ''): void {
+  if (isBuilding(state)) write(slotKey(slot), state);
 }
 
-export function clearGame(): void {
-  try { localStorage.removeItem(SAVE_KEY); } catch { /* Blocked storage holds nothing to clear. */ }
+export function clearGame(slot: Slot = ''): void {
+  try { localStorage.removeItem(slotKey(slot)); } catch { /* Blocked storage holds nothing to clear. */ }
 }
 
 /** Games saved by an older version lack what was added since. */
@@ -101,16 +105,16 @@ function upgrade(v: unknown): unknown {
   return typeof saved.wish === 'string' ? { ...saved, wish: { target: saved.wish, strength: 1 } } : saved;
 }
 
-export function loadGame(): GameState | null {
+export function loadGame(slot: Slot = ''): GameState | null {
   try {
-    const text = localStorage.getItem(SAVE_KEY);
+    const text = localStorage.getItem(slotKey(slot));
     if (text === null) return null;
     const state = upgrade(JSON.parse(text));
     if (!isPlayable(state)) throw new Error('Not a game');
     // Statistics are never worth losing a game for: a missing or damaged tally is rebuilt.
     return isTally(state.tally) ? state : { ...state, tally: tallyOf(state.towers) };
   } catch { /* Not a game, or storage is blocked. */ }
-  clearGame();
+  clearGame(slot);
   return null;
 }
 

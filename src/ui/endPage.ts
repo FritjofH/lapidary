@@ -65,7 +65,8 @@ function damageTests(s: GameState) {
       h('li', {}, h('b', {}, `Wave ${wave}`), medalBadge(wave, score), best && h('span', { class: 'best' }, 'New best'), h('span', { class: 'score' }, killTime(time) || num(score))))));
 }
 
-interface EndActions { onAgain: () => void; onMenu: () => void; onEndless: () => void }
+/** Without `onAgain` there is no second try, as in a race, whose standings then go in `standings`. */
+interface EndActions { onAgain?: () => void; standings?: HTMLElement; onMenu: () => void; onEndless: () => void }
 
 /** The latest try, ready to send to a friend. */
 function dailyResult(date: string) {
@@ -82,7 +83,7 @@ function choices({ phase, endless }: GameState, actions: EndActions, press: (run
   return h('div', {},
     h('div', { class: 'actions' },
       won && button('Keep going', actions.onEndless, true),
-      button(won || endless ? 'Play again' : 'Try again', actions.onAgain, !won), button('Main menu', actions.onMenu)),
+      actions.onAgain && button(won || endless ? 'Play again' : 'Try again', actions.onAgain, !won), button('Main menu', actions.onMenu)),
     won && h('p', { class: 'dim' }, 'Your win is safe. Keep going in endless mode, where every wave is tougher, and see how far this maze gets.'));
 }
 
@@ -93,6 +94,7 @@ export function openEnd(state: GameState, actions: EndActions): () => void {
   const press = (run: () => void) => { next = run; close(); };
   const content = h('div', { class: `end ${won ? 'won' : 'lost'}` },
     top,
+    actions.standings,
     h('dl', {},
       stat('Wave reached', state.endless ? String(state.wave) : `${state.wave} of ${WAVES.length}`), stat('Kills', num(state.kills)),
       stat('Leaks', num(state.leaks)), stat('Vault left', `${num(state.castle)} of ${CASTLE_HP}`)),

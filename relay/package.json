@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --port 5220 --ip 127.0.0.1",
+    "dev": "wrangler dev --port 5220 --ip 127.0.0.1 --var LOCAL:1",
     "types": "wrangler types",
     "deploy": "wrangler deploy"
   },

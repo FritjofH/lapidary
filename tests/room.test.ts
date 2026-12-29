@@ -15,11 +15,14 @@ class Fake implements World {
   append(m: Stamped) { this.log.push(m); }
   movesFrom(n: number) { return this.log.slice(n); }
   clock(on: boolean) { this.running = on; }
+  readonly closed: string[] = [];
+  close(k: string) { this.closed.push(k); this.here_.delete(k); }
 
   join(name: string, change = {}) {
+    const sitting = this.here_.has(key(name));
     this.here_.add(key(name));
-    const refused = this.room.hello({ t: 'hello', v: PROTOCOL, name, key: key(name), moves: 0, tick: 0, ...change });
-    if (refused) this.here_.delete(key(name));
+    const refused = this.room.hello({ t: 'hello', v: PROTOCOL, name, key: key(name), moves: 0, tick: 0, spare: false, ...change }, sitting);
+    if (refused && !sitting) this.here_.delete(key(name));
     return refused;
   }
   drop(name: string) { this.here_.delete(key(name)); this.room.gone(key(name)); }
@@ -59,6 +62,12 @@ describe('a room', () => {
     w.drop('Anna');
     expect(w.names()).toEqual(['Bob']);
     expect(w.last('Bob', 'room')!.you).toBe(0);
+  });
+  it('gives a spare key only a seat where nobody sits', () => {
+    begin('Anna', 'Bob');
+    expect(w.join('Anna', { spare: true })).toMatch(/sits/);
+    w.drop('Anna');
+    expect(w.join('Anna', { spare: true })).toBeNull();
   });
   it('refuses another version', () => expect(w.join('Anna', { v: PROTOCOL + 1 })).toMatch(/versions/));
   it('never tells anyone the key of another player', () => {
@@ -131,6 +140,40 @@ describe('a room', () => {
   });
 });
 
+describe('a room with somebody mean in it', () => {
+  let w: Fake;
+  beforeEach(() => {
+    w = new Fake('coop');
+    w.join('Anna'); w.join('Bob');
+    w.say('Anna', { t: 'start' });
+  });
+
+  it('does not let a returning player throw the clock far ahead', () => {
+    w.drop('Bob');
+    w.join('Bob', { tick: 1e9 });
+    expect(w.saved.tick).toBeLessThan(10_000);
+  });
+  it('stops taking moves long after any real game would have ended', () => {
+    for (let i = 0; i < 6000; i++) w.say('Bob', { t: 'move', move: { type: 'x' } });
+    expect(w.log.length).toBeLessThanOrEqual(5000);
+  });
+  it('stops the clock of a wave that never ends', () => {
+    w.say('Bob', { t: 'running', wave: 1 });
+    for (let i = 0; i < 40 * 60 * 10 && w.running; i++) w.room.beat();
+    expect(w.running).toBe(false);
+  });
+  it('lets the first player remove someone before the start, who cannot come back', () => {
+    w = new Fake('vs');
+    w.join('Anna'); w.join('Bob'); w.join('Cleo');
+    w.say('Bob', { t: 'remove', seat: 2 });
+    expect(w.names()).toEqual(['Anna', 'Bob', 'Cleo']);
+    w.say('Anna', { t: 'remove', seat: 1 });
+    expect(w.names()).toEqual(['Anna', 'Cleo']);
+    expect(w.closed).toEqual([key('Bob')]);
+    expect(w.join('Bob')).toMatch(/removed/);
+  });
+});
+
 describe('messages', () => {
   it.each(['Bo', 'Maximilian', 'a b', 'x<b>', '', 'a-b-c'])('does not take %s as a name', (n) => expect(isName(n)).toBe(false));
   it.each(['Bob', 'Åsa', 'Fritjof8', '123'])('takes %s as a name', (n) => expect(isName(n)).toBe(true));
@@ -138,7 +181,7 @@ describe('messages', () => {
     'throws away %s', (text) => expect(readMessage(text)).toBeNull());
   it('makes codes that can be read back, however they are typed', () => {
     for (const d of [0, 0.5, 0.9999]) { const code = makeCode(() => d); expect(readCode(code)).toBe(code); }
-    expect(['ruby 4821', 'RUBY4821', ' Ruby-4821 ', 'https://x.github.io/lapidary/#RUBY-4821', '/rooms/RUBY-4821'].map(readCode)).toEqual(Array(5).fill('RUBY-4821'));
-    expect(['RUBY', 'ROCK-1234', '4821', 'RUBY-482'].map(readCode)).toEqual([null, null, null, null]);
+    expect(['ruby 482107', 'RUBY482107', ' Ruby-482107 ', 'https://x.github.io/lapidary/#RUBY-482107', '/rooms/RUBY-482107'].map(readCode)).toEqual(Array(5).fill('RUBY-482107'));
+    expect(['RUBY', 'ROCK-123456', '482107', 'RUBY-4821'].map(readCode)).toEqual([null, null, null, null]);
   });
 });
