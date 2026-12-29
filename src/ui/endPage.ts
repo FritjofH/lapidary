@@ -12,7 +12,7 @@ import { awardList } from './awards';
 import { dailyLine } from './dailyPage';
 import { kills, num, outcome, percent } from './format';
 import { towerIcon } from './icons';
-import { medalBadge } from './medals';
+import { killTime, medalBadge } from './medals';
 
 const TOP_TOWERS = 5;
 
@@ -61,8 +61,8 @@ function summary(s: GameState) {
 
 function damageTests(s: GameState) {
   return h('section', {}, h('h3', {}, 'Damage tests'),
-    h('ul', { class: 'tests' }, ...testResults(s).map(({ wave, score, best }) =>
-      h('li', {}, h('b', {}, `Wave ${wave}`), medalBadge(wave, score), best && h('span', { class: 'best' }, 'New best'), h('span', { class: 'score' }, num(score))))));
+    h('ul', { class: 'tests' }, ...testResults(s).map(({ wave, score, time, best }) =>
+      h('li', {}, h('b', {}, `Wave ${wave}`), medalBadge(wave, score), best && h('span', { class: 'best' }, 'New best'), h('span', { class: 'score' }, killTime(time) || num(score))))));
 }
 
 interface EndActions { onAgain: () => void; onMenu: () => void; onEndless: () => void }

@@ -14,8 +14,11 @@ export function medalBadge(wave: number, score: number) {
   return medal && badge(medal);
 }
 
+/** How fast the colossus was killed, if it was. */
+export const killTime = (time?: number) => (time === undefined ? '' : `killed in ${num(time)} s`);
+
 /** What each medal takes, and the gold it pays. */
 export const medalTable = () => h('table', { class: 'medals' },
   h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'After wave'), ...RANKS.map((m) => h('th', { scope: 'col' }, badge(m))))),
   h('tbody', {}, ...TESTS.map((wave, i) => h('tr', {}, h('th', { scope: 'row' }, wave),
-    ...RANKS.map((m) => h('td', {}, num(MEDALS[i][m].score), h('small', {}, `${MEDALS[i][m].gold} gold`)))))));
+    ...RANKS.map((m) => h('td', {}, m === 'gold' ? `Kill it (${num(MEDALS[i][m].score)})` : num(MEDALS[i][m].score), h('small', {}, `${MEDALS[i][m].gold} gold`)))))));

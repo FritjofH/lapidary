@@ -38,6 +38,7 @@ const LOOKS: Record<Figure, Look> = {
   warded: { model: 'Frog', walk: 'Frog_Jump', death: 'Frog_Death', length: 1, stride: 0.7, paint: { Green: '#6a6ff0', Yellow: '#7df0ff', Red: '#c04ad0' } },
   flying: { model: 'Wasp', turns: 0, walk: 'Wasp_Flying', death: 'Wasp_Death', length: 1, stride: 1.6, paint: { Black: '#3a2c26', Orange: '#e06a1c', Yellow: '#ffc832', LightBlue: '#d8f4ff' } },
   boss: { model: 'Trex', walk: 'TRex_Walk', death: 'TRex_Death', length: 3.4, stride: 0.42, paint: { Green: '#7a3448', LightGreen: '#a8505a', LightYellow: '#e8b878', Black: '#1a1014', Red: '#ff5a3c' } },
+  packrat: { model: 'Rat', walk: 'Rat_Run', death: 'Rat_Death', length: 3.4, stride: 0.34, paint: { Grey: '#7a4a2c', Pink: '#e88a6a' } },
   test: { model: 'Trex', walk: 'TRex_Walk', death: 'TRex_Death', length: 4.3, stride: 0.33, mossy: true, paint: { Green: '#7d8078', LightGreen: '#9a9c90', LightYellow: '#c9c8b8', Black: '#4c4f49', Red: '#5dffb0' } },
 };
 

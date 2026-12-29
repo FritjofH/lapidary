@@ -8,7 +8,7 @@ import { medalFor, MEDALS, SIZE, TESTS, TICK, type Point } from './data/balance'
 import type { Difficulty } from './data/difficulty';
 import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
-import { waveFor, type CreepKind } from './data/waves';
+import { PACKRAT, type CreepKind } from './data/waves';
 import { contentAt, cursorAt, previewAt, previewSlate, type Hover, type Laying } from './preview';
 import { View } from './render/view';
 import { remember } from './history';
@@ -42,11 +42,12 @@ const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: '
 
 const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
 
-const BIG: readonly CreepKind[] = ['boss', 'final'];
+const BIG: readonly CreepKind[] = ['boss', 'final', 'test', 'packrat'];
 
 /** What the last damage test brought. */
-function testLine({ tests, wave }: GameState) {
-  const test = TESTS.indexOf(wave - 1), score = tests.at(-1)!, medal = medalFor(test, score);
+function testLine({ tests, testTimes, wave }: GameState) {
+  const test = TESTS.indexOf(wave - 1), score = tests.at(-1)!, time = testTimes.at(-1) ?? null, medal = medalFor(test, score);
+  if (time !== null) return `You killed the colossus in ${num(time)} seconds! A gold medal, worth ${MEDALS[test].gold.gold} gold.`;
   return `Damage test: ${num(score)} damage. ${medal ? `A ${medal} medal, worth ${MEDALS[test][medal].gold} gold!` : `Bronze takes ${num(MEDALS[test].bronze.score)}.`}`;
 }
 
@@ -184,7 +185,7 @@ export class App {
   }
 
   private announce(c: Command) {
-    const horn = c.type === 'startWave' && BIG.includes(this.wave().kind);
+    const horn = c.type === 'startWave' && BIG.includes(this.game.wave.kind);
     audio.play(horn ? 'boss' : COMMAND_SOUND[c.type]);
     if (c.type === 'startWave') audio.setMood('fight');
     if (c.type === 'combine') this.celebrate(RECIPES[c.recipe].out);
@@ -371,9 +372,9 @@ export class App {
   }
 
   private step() {
-    const before = this.game.state.phase, testing = this.game.testing;
+    const before = this.game.state.phase, { extra } = this.game;
     this.game.tick();
-    if (this.game.testing && !testing) this.testBegins();
+    if (this.game.extra && !extra) this.extraBegins(this.game.extra);
     if (before === 'wave' && this.game.state.phase !== 'wave') { this.debt = 0; this.waveEnded(); }
   }
 
@@ -386,10 +387,11 @@ export class App {
     if (move) this.title ? this.game.dispatch(move) : this.send(move);
   }
 
-  private testBegins() {
+  private extraBegins(kind: 'test' | 'packrat') {
     if (this.title) return;
     audio.play('boss');
-    this.hud.toast('Damage test! Nothing can kill the colossus. Your score is the damage you deal.', 'gold');
+    if (kind === 'test') this.hud.toast(`Damage test! Kill the colossus for a gold medal: ${num(this.game.wave.hp)} damage.`, 'gold');
+    else this.hud.toast(`The Packrat is here! It takes ${PACKRAT.leak} from the vault each time it gets there, and comes back until it is dead.`, 'bad');
   }
 
   private waveEnded() {
@@ -425,20 +427,20 @@ export class App {
     events.length = 0;
   }
 
-  private wave() {
-    const { wave, difficulty } = this.game.state;
-    return waveFor(wave, difficulty);
-  }
-
   private announceCoat({ coat }: Creep) {
     this.hud.toast(`The Vaultbreaker breaks free! It now wears ${ARMOR_NAMES[coat]}, weak to ${ATTACK_NAMES[matchOf(coat)!.weakest].toLowerCase()}.`, 'bad');
   }
 
-  private react(e: CombatEvent) {
-    if (e.type === 'shed') this.announceCoat(e.creep);
-    if (e.type === 'hit') audio.hit(e.kind, e.damage / this.wave().hp, e.crit);
+  private sound(e: CombatEvent) {
+    if (e.type === 'hit') audio.hit(e.kind, e.damage / this.game.wave.hp, e.crit);
     else if (e.type === 'death') audio.play(BIG.includes(e.creep.kind) ? 'fall' : 'death');
     else if (e.type !== 'shot') audio.play(e.type);
+  }
+
+  private react(e: CombatEvent) {
+    if (e.type === 'shed') this.announceCoat(e.creep);
+    if (e.type === 'leak' && e.again) this.hud.toast(`The Packrat took ${e.damage} from the vault, and is on its way again.`, 'bad');
+    this.sound(e);
     if (settings.damageNumbers) this.floaters.show(e, this.view);
   }
 }

@@ -59,7 +59,7 @@ const STATE_SHAPE: Record<string, Check> = {
   cells: (v) => Array.isArray(v) && v.length === SIZE * SIZE && v.every(freeOrBuildable),
   towers: (v) => Array.isArray(v) && v.every((t) => matches(t, TOWER_SHAPE)),
   kills: whole(0), leaks: whole(0),
-  difficulty: isDifficulty, tests: listOf(whole(0)), slates: listOf((v) => matches(v, SLATE_SHAPE)), repairs: whole(0),
+  difficulty: isDifficulty, tests: listOf(whole(0)), testTimes: listOf((v) => v === null || positive(v)), slates: listOf((v) => matches(v, SLATE_SHAPE)), repairs: whole(0),
   swaps: whole(0), feats: (v) => matches(v, FEATS_SHAPE), daily: (v) => v === null || (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v)),
   scraps: listOf((v) => typeof v === 'string' && Object.hasOwn(TOWERS, v) && TOWERS[v].gem !== undefined),
   wish: (v) => v === null || matches(v, WISH_SHAPE),
@@ -74,7 +74,7 @@ const RESULT_SHAPE: Record<string, Check> = {
 function isPlayable(v: unknown): v is GameState {
   if (!matches(v, STATE_SHAPE)) return false;
   const s = v as GameState;
-  if (s.endless !== s.wave > WAVES.length) return false;
+  if (s.endless !== s.wave > WAVES.length || s.tests.length !== s.testTimes.length) return false;
   return [...s.towers, ...s.slates].every((t) => t.id < s.nextId) && brokenRules(Game.load(s)).length === 0;
 }
 
@@ -95,6 +95,8 @@ function upgrade(v: unknown): unknown {
   if (typeof v !== 'object' || v === null) return v;
   const { difficulty, tests, slates, scraps, wish, repairs, endless, swaps, feats, daily } = newState(0);
   const saved = { difficulty, tests, slates, scraps, wish, repairs, endless, swaps, feats, daily, ...v };
+  // Nothing could kill the colossus then.
+  if (!('testTimes' in v) && Array.isArray(saved.tests)) Object.assign(saved, { testTimes: saved.tests.map(() => null) });
   // A wish was once just a gem type.
   return typeof saved.wish === 'string' ? { ...saved, wish: { target: saved.wish, strength: 1 } } : saved;
 }

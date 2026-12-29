@@ -1,7 +1,7 @@
 import { ARMOR_NAMES, FINAL_COATS, type ArmorType } from '../data/armor';
-import { CASTLE_HP, TESTS } from '../data/balance';
+import { CASTLE_HP } from '../data/balance';
 import type { Difficulty } from '../data/difficulty';
-import { GILDED, KIND_INFO, testWave, waveFor, type Wave } from '../data/waves';
+import { extraAfter, GILDED, isWild, KIND_INFO, waveFor, type Wave } from '../data/waves';
 import { changeSettings, settings } from '../settings';
 import { armorFactor } from '../sim/combat';
 import type { Game } from '../sim/game';
@@ -30,15 +30,18 @@ export function facts(w: Wave): Fact[] {
   ];
 }
 
-export interface Coming { n: number; wave: Wave; test: boolean }
+export interface Coming { n: number; wave: Wave; then: Wave | null }
 
-/** The waves after this one. `test` marks those that a damage test follows. */
+/** The waves after this one, and the fight that follows a wave at once. */
 export const comingUp = (n: number, difficulty: Difficulty): Coming[] =>
-  Array.from({ length: AHEAD }, (_, i) => n + 1 + i).map((m) => ({ n: m, wave: waveFor(m, difficulty), test: TESTS.includes(m) }));
+  Array.from({ length: AHEAD }, (_, i) => n + 1 + i).map((m) => ({ n: m, wave: waveFor(m, difficulty), then: extraAfter(m, difficulty) }));
 
-const comingRow = ({ n, wave, test }: Coming) => h('li', {},
-  h('span', { class: 'dim' }, n), wave.kind !== 'test' && mark(wave.kind, 14), h('b', {}, waveName(wave)),
-  h('span', { class: 'dim' }, coatsOf(wave).map((c) => ARMOR_NAMES[c]).join(', '), test && ', then a test'));
+const extraName = ({ kind }: Wave) => (kind === 'test' ? 'a test' : KIND_INFO[kind].name);
+const wildMark = ({ kind }: Wave, size: number) => isWild(kind) && mark(kind, size);
+
+const comingRow = ({ n, wave, then }: Coming) => h('li', {},
+  h('span', { class: 'dim' }, n), wildMark(wave, 14), h('b', {}, waveName(wave)),
+  h('span', { class: 'dim' }, coatsOf(wave).map((c) => ARMOR_NAMES[c]).join(', '), then && `, then ${extraName(then)}`));
 
 /** What the last boss wears right now, or all of its coats while it is not here. */
 function coatsNow(game: Game, wave: Wave): readonly ArmorType[] {
@@ -68,16 +71,16 @@ export class WaveInfo {
     this.root.hidden = !open;
     if (this.toggle?.ariaExpanded !== String(open)) this.toggle?.setAttribute('aria-expanded', String(open));
     if (!open) return;
-    const wave = game.testing ? testWave(s.wave) : waveFor(s.wave, s.difficulty), coats = coatsNow(game, wave);
+    const { wave } = game, coats = coatsNow(game, wave);
     const key = [s.seed, s.wave, s.difficulty, wave.kind, ...coats].join();
     if (key === this.drawn) return;
     this.drawn = key;
-    this.root.replaceChildren(...(game.testing ? this.aboutTest() : this.about(wave, coats)), ...this.ahead(s.wave, s.difficulty));
+    this.root.replaceChildren(...(game.testing ? this.aboutTest(wave) : this.about(wave, coats)), ...this.ahead(s.wave, s.difficulty));
   }
 
   private about(w: Wave, coats: readonly ArmorType[]) {
     return [
-      h('h3', {}, w.kind !== 'test' && mark(w.kind, 18), waveName(w)),
+      h('h3', {}, wildMark(w, 18), waveName(w)),
       h('p', {}, KIND_INFO[w.kind].hint),
       w.gilded ? h('p', { class: 'gilt' }, `Gilded: ${percent(GILDED.hp - 1)} more health and ${GILDED.bounty} times the gold.`) : '',
       h('dl', {}, ...facts(w).map((f) => h('div', {}, h('dt', {}, f.name), h('dd', {}, f.value, f.note && h('small', {}, ` ${f.note}`))))),
@@ -85,8 +88,8 @@ export class WaveInfo {
     ];
   }
 
-  private aboutTest() {
-    return [h('h3', {}, KIND_INFO.test.name), h('p', {}, KIND_INFO.test.hint), h('p', {}, `${ARMOR_NAMES.stone} armour treats all attack types alike.`)];
+  private aboutTest(w: Wave) {
+    return [h('h3', {}, KIND_INFO.test.name), h('p', {}, KIND_INFO.test.hint), h('p', {}, `It has ${num(w.hp)} health and ${num(w.armor)} armour. ${ARMOR_NAMES.stone} treats all attack types alike.`)];
   }
 
   private ahead(n: number, difficulty: Difficulty) {

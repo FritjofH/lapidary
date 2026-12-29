@@ -2,7 +2,7 @@ import { BOSS_CONTROL, killBonus, MAX_MVP, MAX_SLOW, MVP_AURA, MVP_DAMAGE, TICK,
 import { attackOf, FINAL_COATS, typeFactor, type ArmorType } from '../data/armor';
 import { slateDef } from '../data/slates';
 import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } from '../data/towers';
-import type { CreepKind, Wave } from '../data/waves';
+import { PACKRAT, type CreepKind, type Wave } from '../data/waves';
 import { AIR_TRACK, type Track } from './grid';
 import { random, type GameState, type Slate, type Tower } from './state';
 import { count } from './tally';
@@ -29,6 +29,8 @@ export interface Creep {
   leak: number;
   air: boolean;
   dist: number;
+  /** Times it has started over. */
+  lap: number;
   x: number;
   y: number;
   dx: number;
@@ -67,9 +69,9 @@ export type CombatEvent =
   | { type: 'death'; creep: Creep; gold: number; lucky: boolean }
   | { type: 'shed'; creep: Creep }
   | { type: 'mend' }
-  | { type: 'leak'; damage: number };
+  | { type: 'leak'; damage: number; again: boolean };
 
-const HUGE: readonly CreepKind[] = ['boss', 'final', 'test'];
+const HUGE: readonly CreepKind[] = ['boss', 'final', 'test', 'packrat'];
 /** Speed the last boss gains with every coat it sheds. */
 const FURY = 1.2;
 
@@ -130,6 +132,8 @@ export class Combat {
   private readonly traps: Fighter[];
   /** Damage dealt to a colossus. */
   testScore = 0;
+  /** When the colossus died, in seconds since it came. */
+  testTime: number | null = null;
 
   constructor(private readonly state: GameState, readonly wave: Wave, readonly ground: Track) {
     this.fighters = buildFighters(state.towers, state.slates);
@@ -162,7 +166,7 @@ export class Combat {
     const w = this.wave, air = w.kind === 'flying';
     this.creeps.push({
       id: this.spawned++, kind: w.kind, hp: w.hp, maxHp: w.hp, speed: w.speed, armor: w.armor, magic: w.magic,
-      bounty: w.bounty, leak: w.leak, air, dist: 0, ...(air ? AIR_TRACK : this.ground).at(0),
+      bounty: w.bounty, leak: w.leak, air, dist: 0, lap: 0, ...(air ? AIR_TRACK : this.ground).at(0),
       slow: { value: 0, left: 0 }, shred: { value: 0, left: 0 }, poison: { value: 0, left: 0, by: null }, stun: 0, free: 0, coat: w.coat, gilded: w.gilded,
       curse: { slow: 0, armor: 0, magic: 0 }, gone: false,
     });
@@ -176,12 +180,24 @@ export class Combat {
     const track = c.air ? AIR_TRACK : this.ground;
     Object.assign(c, track.at(c.dist));
     if (c.dist < track.length) return;
-    c.gone = true;
-    if (c.kind === 'test') return;
+    if (c.kind === 'packrat') this.startOver(c);
+    else c.gone = true;
+    if (c.kind !== 'test') this.raid(c);
+  }
+
+  private raid(c: Creep) {
     this.state.castle = Math.max(0, this.state.castle - c.leak);
     this.state.leaks++;
     count(this.state.tally.leaks, c.kind);
-    this.events.push({ type: 'leak', damage: c.leak });
+    this.events.push({ type: 'leak', damage: c.leak, again: !c.gone });
+  }
+
+  private startOver(c: Creep) {
+    c.lap++;
+    c.dist = 0;
+    Object.assign(c, this.ground.at(0));
+    c.armor -= PACKRAT.wear;
+    if (c.lap <= PACKRAT.heals) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * PACKRAT.heal);
   }
 
   private applyCurses(c: Creep) {
@@ -303,11 +319,19 @@ export class Combat {
     c.hp -= dealt;
     f.tower.waveDamage += dealt;
     // A test is a measurement: it does not count towards the game's own numbers.
-    if (c.kind === 'test') { this.testScore += dealt; return; }
+    if (c.kind === 'test') { this.measure(c, dealt); return; }
     f.tower.totalDamage += dealt;
     count(this.state.tally.damage, f.tower.kind, dealt);
     if (c.hp <= 1e-6) this.kill(f, c);
     else if (c.kind === 'final') this.shed(c);
+  }
+
+  private measure(c: Creep, dealt: number) {
+    this.testScore += dealt;
+    if (c.hp > 1e-6) return;
+    c.gone = true;
+    this.testTime = this.seconds;
+    this.events.push({ type: 'death', creep: c, gold: 0, lucky: false });
   }
 
   /** The last boss changes its coat at every third of its health and shakes off what holds it. */

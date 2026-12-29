@@ -105,6 +105,8 @@ describe('saved game', () => {
     ['an id that will be used again', (s) => { s.nextId = 1; }],
     ['an unknown difficulty', (s) => { s.difficulty = 'toString'; }],
     ['a score below zero', (s) => { s.tests = [-5]; }],
+    ['a test without a time', (s) => { s.tests = [5]; s.testTimes = []; }],
+    ['a time below zero', (s) => { s.tests = [5]; s.testTimes = [-1]; }],
     ['tests that are not a list', (s) => { s.tests = {}; }],
     ['an unknown wish', (s) => { s.wish = 'X'; }],
     ['a wish for an object method', (s) => { s.wish = { target: 'constructor', strength: 1 }; }],
@@ -134,8 +136,8 @@ describe('saved game', () => {
     expect(loadGame()).toMatchObject({ wish: { target: 'R', strength: 1 } });
   });
   it.each([1, 15, 49, 50])('from the last version goes on at wave %i', (wave) => {
-    store.set(SAVE, JSON.stringify({ ...played(), wave, wish: null, tests: [120, 4000] }));
-    expect(loadGame()).toMatchObject({ wave, wish: null, tests: [120, 4000] });
+    store.set(SAVE, JSON.stringify({ ...played(), wave, wish: null, tests: [120, 4000], testTimes: undefined }));
+    expect(loadGame()).toMatchObject({ wave, wish: null, tests: [120, 4000], testTimes: [null, null] });
   });
   it.each([{ kind: 'crown', power: 15 }, { kind: 'gale', power: 2 }] as const)('comes back with a $kind slate of strength $power', (change) => {
     const s = played();

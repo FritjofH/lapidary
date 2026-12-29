@@ -49,6 +49,8 @@ export interface GameState {
   difficulty: Difficulty;
   /** Scores of the damage tests so far. */
   tests: number[];
+  /** Seconds it took to kill the colossus in each of those, or null where it lived. */
+  testTimes: (number | null)[];
   slates: Slate[];
   /** Gems of this round that turned to stone and can still become a slate. */
   scraps: string[];
@@ -67,7 +69,7 @@ export const STONE = -1;
 export const newState = (seed: number, difficulty: Difficulty = 'normal'): GameState => ({
   version: 1, seed, rng: seed >>> 0, phase: 'place', wave: 1, castle: CASTLE_HP, gold: 0, level: 1, nextId: 1,
   cells: new Array<number>(SIZE * SIZE).fill(0), towers: [], kills: 0, leaks: 0, tally: tallyOf(),
-  difficulty, tests: [], slates: [], scraps: [], wish: null, repairs: 0, endless: false, swaps: 0, feats: noFeats(), daily: null,
+  difficulty, tests: [], testTimes: [], slates: [], scraps: [], wish: null, repairs: 0, endless: false, swaps: 0, feats: noFeats(), daily: null,
 });
 
 /** Mulberry32, with its state kept in the save. */

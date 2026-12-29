@@ -23,7 +23,7 @@ describe('the panel about a wave', () => {
   });
   it('names the next waves, gilded ones and damage tests too', () => {
     const next = comingUp(TESTS[0] - 2, 'normal');
-    expect(next.map((c) => [c.n, c.test])).toEqual([[14, false], [15, true], [16, false], [17, false], [18, false]]);
+    expect(next.map((c) => [c.n, c.then?.kind ?? null])).toEqual([[14, null], [15, 'test'], [16, null], [17, null], [18, null]]);
     expect(waveName(next[0].wave)).toMatch(/^Gilded /);
     expect(comingUp(WAVES.length, 'normal')).toHaveLength(5);
   });

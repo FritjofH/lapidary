@@ -2,7 +2,7 @@ import { ARMOR_NAMES, ATTACK_NAMES, FINAL_COATS, matchOf, type AttackType } from
 import { CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, MAX_WISH, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
 import { SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
 import { GEM_NAMES, GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/towers';
-import { GILDED, KIND_INFO, waveFor, type Wave } from '../data/waves';
+import { extraAfter, GILDED, KIND_INFO, waveFor, type Wave } from '../data/waves';
 import type { Laying } from '../preview';
 import type { Command } from '../sim/game';
 import { progress, recipesFor } from '../sim/recipes';
@@ -130,13 +130,13 @@ export class Dock {
   }
 
   private readyPrompt(s: GameState) {
-    const wave = waveFor(s.wave, s.difficulty), kind = KIND_INFO[wave.kind], offers = slateOffers(s), cost = slateCost(s.slates.length);
+    const wave = waveFor(s.wave, s.difficulty), kind = KIND_INFO[wave.kind], offers = slateOffers(s), cost = slateCost(s.slates.length), then = extraAfter(s.wave, s.difficulty);
     return [
       offers.length > 0 && h('div', { class: 'prompt panel slates' },
         h('small', {}, 'Your leftover gems can make a slate, a trap for the path.'),
         ...offers.map((o) => h('button', { class: 'buy', disabled: s.gold < cost, title: describeSlate(o.kind, o.power).join('. '), onclick: () => this.on.lay(o) }, icon(o.kind, 26), ...priced(SLATES[o.kind].name, cost)))),
       h('div', { class: 'prompt panel' },
-        h('div', {}, h('b', {}, wave.count === 1 ? `Next: ${kind.name}` : `Next: ${wave.count} ${wave.gilded ? 'gilded ' : ''}${kind.name}`), h('small', {}, wave.gilded ? `Tougher than usual, but worth ${GILDED.bounty} times the gold. ${kind.hint}` : kind.hint), h('small', { class: 'armor' }, armorLine(wave))),
+        h('div', {}, h('b', {}, wave.count === 1 ? `Next: ${kind.name}` : `Next: ${wave.count} ${wave.gilded ? 'gilded ' : ''}${kind.name}`), h('small', {}, wave.gilded ? `Tougher than usual, but worth ${GILDED.bounty} times the gold. ${kind.hint}` : kind.hint), h('small', { class: 'armor' }, armorLine(wave)), then && h('small', { class: 'then' }, `Right after it: ${KIND_INFO[then.kind].name}`)),
         this.repairButton(s),
         h('button', { class: 'primary', onclick: () => this.on.send({ type: 'startWave' }) }, 'Start wave ', h('kbd', { style: 'color:inherit;border-color:#0004' }, 'Space'))),
     ].filter((e) => e !== false);

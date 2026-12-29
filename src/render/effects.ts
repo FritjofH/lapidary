@@ -25,7 +25,7 @@ const shotOf = (kind: string) => SHOTS[TOWERS[kind].colors[0]];
 const LIGHTNING = new THREE.Color('#ff7ad0');
 
 const SHARDS = [new THREE.Color('#d8b0ff'), new THREE.Color('#8fb4dc'), new THREE.Color('#ffcf4a')];
-const HUGE: Partial<Record<CreepKind, number>> = { boss: 1, final: 2 };
+const HUGE: Partial<Record<CreepKind, number>> = { boss: 1, packrat: 1, test: 1, final: 2 };
 /** How far and how fast a shockwave runs. */
 const WAVE = { reach: 6.5, time: 0.7 };
 

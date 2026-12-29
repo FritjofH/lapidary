@@ -39,16 +39,19 @@ const tyrant = () => [
   ...legs('#1d141b', 0.72, 0.5, 0.11).map((g) => g.scale(1.9, 1, 1)), ...eyes(1.12, 0.74, 0.18, 0.08, '#ffb03a'),
 ];
 
+const rat = () => [
+  part(ball(), '#a34a3a', [-0.05, 0.17, 0], [0.2, 0.14, 0.16]), part(ball(0), '#5c2620', [0.16, 0.15, 0], [0.09, 0.08, 0.09]),
+  ...legs('#3b1b17', 0.16, 0.14, 0.022),
+];
+
 /** Simple figures for when the art did not load. All creeps face +x and are about one cell long. */
 const BODIES: Record<Figure, () => THREE.BufferGeometry[]> = {
   normal: () => [
     part(ball(), '#6d4a35', [-0.08, 0.27, 0], [0.34, 0.2, 0.25]), part(ball(), '#3c2b25', [0.27, 0.23, 0], [0.14, 0.12, 0.15]),
     ...legs('#2a201c', 0.26, 0.22), ...eyes(0.36, 0.27, 0.07, 0.035, '#ffd27a'),
   ],
-  swarm: () => [
-    part(ball(), '#a34a3a', [-0.05, 0.17, 0], [0.2, 0.14, 0.16]), part(ball(0), '#5c2620', [0.16, 0.15, 0], [0.09, 0.08, 0.09]),
-    ...legs('#3b1b17', 0.16, 0.14, 0.022),
-  ],
+  swarm: rat,
+  packrat: () => rat().map((g) => g.scale(6, 6, 6)),
   fast: () => [
     part(ball(), '#c2a14a', [-0.12, 0.3, 0], [0.34, 0.1, 0.11]), part(spike(), '#8d6f2b', [0.32, 0.3, 0], [0.09, 0.32, 0.09], [0, 0, -Math.PI / 2]),
     ...legs('#4f3f1c', 0.3, 0.3, 0.025), ...eyes(0.24, 0.35, 0.07, 0.035, '#ff6a4a'),

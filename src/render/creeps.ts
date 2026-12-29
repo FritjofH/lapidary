@@ -13,10 +13,10 @@ const BAR_BACK = new THREE.Color('#10120f'), GOOD = new THREE.Color('#8fe05a'), 
 const MOST = 60;
 /** Seconds a creep takes to fall, and then to sink into the ground. */
 const FALL = 0.55, SINK = 0.5;
-const BAR_HEIGHT: Record<CreepKind, number> = { normal: 0.85, swarm: 0.75, fast: 1.1, armored: 0.95, warded: 0.95, flying: 1, boss: 3.4, test: 3.6, final: 3.8 };
-const SHADE: Partial<Record<CreepKind, number>> = { boss: 2.6, test: 3.2, final: 4 };
+const BAR_HEIGHT: Record<CreepKind, number> = { normal: 0.85, swarm: 0.75, fast: 1.1, armored: 0.95, warded: 0.95, flying: 1, boss: 3.4, test: 4, packrat: 2.6, final: 3.8 };
+const SHADE: Partial<Record<CreepKind, number>> = { boss: 2.6, packrat: 2.6, test: 3.2, final: 4 };
 /** How wide the health bar is, and how deep a body has to sink. */
-const BAR_WIDTH: Partial<Record<CreepKind, number>> = { boss: 2.4, final: 4 }, DEPTH: Partial<Record<CreepKind, number>> = { boss: 2.2, final: 4 };
+const BAR_WIDTH: Partial<Record<CreepKind, number>> = { boss: 2.4, packrat: 2.4, test: 3, final: 4 }, DEPTH: Partial<Record<CreepKind, number>> = { boss: 2.2, packrat: 1.8, test: 2.8, final: 4 };
 
 const tint = (c: Creep) => (c.kind === 'test' ? PLAIN : c.stun > 0 ? STUNNED : c.poison.left > 0 ? POISONED : c.slow.left > 0 || c.curse.slow > 0 ? SLOWED : PLAIN);
 
@@ -102,7 +102,7 @@ export class CreepView {
   }
 
   private bar(c: Creep, at: THREE.Vector3, camera: THREE.Camera) {
-    if (c.hp >= c.maxHp || c.kind === 'test') return;
+    if (c.hp >= c.maxHp) return;
     const width = BAR_WIDTH[c.kind] ?? 0.8, share = Math.max(0, c.hp / c.maxHp), d = this.dummy;
     d.quaternion.copy(camera.quaternion);
     d.position.copy(at);

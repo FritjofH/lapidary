@@ -1,10 +1,12 @@
 import { ARMOR_OF, type ArmorType } from './armor';
+import { MEDALS, TESTS } from './balance';
 import { DIFFICULTIES, HASTE_FROM, type Difficulty } from './difficulty';
 
-export type CreepKind = 'normal' | 'swarm' | 'fast' | 'armored' | 'warded' | 'flying' | 'boss' | 'final' | 'test';
+export type CreepKind = 'normal' | 'swarm' | 'fast' | 'armored' | 'warded' | 'flying' | 'boss' | 'final' | 'test' | 'packrat';
 
 /** Creatures that come in ordinary waves. */
-export type WildKind = Exclude<CreepKind, 'test'>;
+export type WildKind = Exclude<CreepKind, 'test' | 'packrat'>;
+export const isWild = (kind: CreepKind): kind is WildKind => kind !== 'test' && kind !== 'packrat';
 
 export interface Wave {
   kind: CreepKind;
@@ -34,7 +36,8 @@ export const KIND_INFO: Record<CreepKind, { name: string; hint: string }> = {
   flying: { name: 'Wasps', hint: 'They ignore the maze and fly from checkpoint to checkpoint.' },
   boss: { name: 'Tyrant', hint: 'One huge creep that shrugs off most slows and stuns.' },
   final: { name: 'The Vaultbreaker', hint: 'It sheds its armour twice, and each time it breaks free and speeds up. If it reaches the vault, all is lost.' },
-  test: { name: 'Stone colossus', hint: 'It cannot be killed and does no harm. The damage it takes is your score.' },
+  test: { name: 'Stone colossus', hint: 'It does no harm. The damage it takes is your score, and killing it earns the gold medal.' },
+  packrat: { name: 'The Packrat', hint: 'It raids the vault, runs back to the entrance and comes again, until it is dead.' },
 };
 
 const CYCLE: WildKind[] = ['normal', 'swarm', 'fast', 'flying', 'armored', 'normal', 'warded', 'flying', 'swarm', 'boss'];
@@ -92,10 +95,27 @@ function makeWave(n: number): WildWave {
 export const WAVES: WildWave[] = Array.from({ length: WAVE_COUNT }, (_, i) => makeWave(i + 1));
 
 /** A wave as a difficulty makes it. Past the last one come the waves of endless mode. */
-export function waveFor(n: number, difficulty: Difficulty): Wave {
-  const w = WAVES[n - 1] ?? makeWave(n), d = DIFFICULTIES[difficulty], hasty = n >= HASTE_FROM && w.kind !== 'flying';
+export const waveFor = (n: number, difficulty: Difficulty): Wave => toughen(WAVES[n - 1] ?? makeWave(n), n, difficulty);
+
+function toughen<W extends Wave>(w: W, n: number, difficulty: Difficulty): W {
+  const d = DIFFICULTIES[difficulty], hasty = n >= HASTE_FROM && w.kind !== 'flying';
   return { ...w, hp: Math.round(w.hp * d.hp), armor: w.armor + d.armor, speed: w.speed * (hasty ? d.haste : 1) };
 }
 
-/** The colossus is the same on every difficulty, so that scores can be compared. Its health is more than any maze can deal. */
-export const testWave = (n: number): Wave => ({ kind: 'test', count: 1, hp: 1e12, speed: 1.7, armor: Math.round(n * 0.35), magic: 0.1, bounty: 0, leak: 0, gap: 1, coat: 'stone', gilded: false });
+/** The colossus is the same on every difficulty, so that scores can be compared. Its health is the score for a gold medal. */
+export const testWave = (n: number): Wave => ({ kind: 'test', count: 1, hp: MEDALS[TESTS.indexOf(n)].gold.score, speed: 1.7, armor: Math.round(n * 0.35), magic: 0.1, bounty: 0, leak: 0, gap: 1, coat: 'stone', gilded: false });
+
+/**
+ * Comes after one wave, and runs lap after lap. Each time it reaches the vault it takes `leak`, gets back the share `heal`
+ * of its health on the first `heals` laps, and loses `wear` armour, also below zero, so that a weak maze is not at it for ever.
+ */
+export const PACKRAT = { after: 25, hp: 45000, leak: 5, heals: 2, heal: 0.1, wear: 5, bounty: 60 };
+const packratWave: Wave = {
+  kind: 'packrat', count: 1, hp: PACKRAT.hp, speed: 2.2, armor: 10, magic: 0.1, bounty: PACKRAT.bounty, leak: PACKRAT.leak, gap: 1, coat: ARMOR_OF.packrat, gilded: false,
+};
+
+/** The fight that follows a wave at once, if there is one. */
+export function extraAfter(n: number, difficulty: Difficulty): Wave | null {
+  if (TESTS.includes(n)) return testWave(n);
+  return n === PACKRAT.after ? toughen(packratWave, n, difficulty) : null;
+}

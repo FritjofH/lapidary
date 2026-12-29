@@ -2,6 +2,7 @@ import { Box3, PerspectiveCamera, Scene, Matrix4, Color, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { SLATE_KINDS } from '../src/data/slates';
 import { TOWERS } from '../src/data/towers';
+import { TESTS } from '../src/data/balance';
 import { KIND_INFO, testWave, type CreepKind } from '../src/data/waves';
 import { Herd } from '../src/render/creatures';
 import { CreepView } from '../src/render/creeps';
@@ -48,7 +49,7 @@ it.each(Object.keys(KIND_INFO) as CreepKind[])('draws %s creeps walking and fall
 });
 
 it.each(Object.keys(KIND_INFO) as CreepKind[])('has room for %s creeps on the board', (kind) => {
-  const game = new Game(1), combat = new Combat(game.state, { ...testWave(1), kind }, new Track(game.route));
+  const game = new Game(1), combat = new Combat(game.state, { ...testWave(TESTS[0]), kind }, new Track(game.route));
   for (let i = 0; i < 60; i++) combat.tick();
   expect(combat.creeps).toHaveLength(1);
   expect(() => new CreepView(new Scene()).update(combat.creeps, 0, 0.1, new PerspectiveCamera())).not.toThrow();

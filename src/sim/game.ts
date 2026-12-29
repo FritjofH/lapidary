@@ -2,7 +2,7 @@ import { CASTLE_HP, MAX_MVP, medalFor, MEDALS, TESTS, type Point } from '../data
 import type { Difficulty } from '../data/difficulty';
 import type { SlateKind } from '../data/slates';
 import type { GemType } from '../data/towers';
-import { testWave, waveFor, WAVES } from '../data/waves';
+import { extraAfter, isWild, waveFor, WAVES, type Wave } from '../data/waves';
 import { Combat } from './combat';
 import { noteWave } from './feats';
 import { findRoute, Track } from './grid';
@@ -96,19 +96,27 @@ export class Game {
     else if (this.combat.done) this.endWave();
   }
 
+  /** What is being fought, or comes next. */
+  get wave(): Wave { return this.state.phase === 'wave' && this.combat ? this.combat.wave : waveFor(this.state.wave, this.state.difficulty); }
+
+  /** The kind of a fight that is not a wave of its own, while it lasts. */
+  get extra() { const { kind } = this.wave; return isWild(kind) ? null : kind; }
+
   /** True while the colossus walks. */
-  get testing() { return this.state.phase === 'wave' && this.combat?.wave.kind === 'test'; }
+  get testing() { return this.extra === 'test'; }
 
   private endWave() {
-    if (this.testing) this.scoreTest(Math.round(this.combat!.testScore));
-    else this.award();
-    if (!this.testing && TESTS.includes(this.state.wave)) this.combat = new Combat(this.state, testWave(this.state.wave), new Track(this.route));
+    const s = this.state, { extra } = this, next = extra ? null : extraAfter(s.wave, s.difficulty);
+    if (extra === 'test') this.scoreTest(this.combat!);
+    else if (!extra) this.award();
+    if (next) this.combat = new Combat(s, next, new Track(this.route));
     else this.advance();
   }
 
-  private scoreTest(score: number) {
-    const s = this.state, test = TESTS.indexOf(s.wave), medal = medalFor(test, score);
+  private scoreTest({ testScore, testTime }: Combat) {
+    const s = this.state, score = Math.round(testScore), test = TESTS.indexOf(s.wave), medal = medalFor(test, score);
     s.tests.push(score);
+    s.testTimes.push(testTime);
     if (medal) s.gold += MEDALS[test][medal].gold;
   }
 

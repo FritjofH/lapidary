@@ -14,7 +14,7 @@ export const ATTACK_OF: Record<GemType, AttackType> = { D: 'sharp', P: 'heavy', 
 export const attackOf = (def: TowerDef) => ATTACK_OF[def.colors[0]];
 
 export const ARMOR_OF: Record<CreepKind, ArmorType> = {
-  normal: 'hide', swarm: 'fur', fast: 'scales', armored: 'shell', warded: 'slime', flying: 'wings', boss: 'royal', final: 'shell', test: 'stone',
+  normal: 'hide', swarm: 'fur', fast: 'scales', armored: 'shell', warded: 'slime', flying: 'wings', boss: 'royal', final: 'shell', test: 'stone', packrat: 'fur',
 };
 /** The last boss sheds its coat for the next one each time it loses a third of its health. */
 export const FINAL_COATS: readonly ArmorType[] = ['shell', 'scales', 'hide'];

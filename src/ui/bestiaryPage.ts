@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ARMOR_NAMES, ARMOR_OF, FINAL_COATS } from '../data/armor';
 import { BOSS_CONTROL } from '../data/balance';
 import { GEM_NAMES, TOWERS, type GemType } from '../data/towers';
-import { GILDED, KIND_INFO, WAVES, type CreepKind as AnyKind, type WildKind as CreepKind, type Wave } from '../data/waves';
+import { GILDED, isWild, KIND_INFO, PACKRAT, WAVES, type CreepKind as AnyKind, type WildKind as CreepKind, type Wave } from '../data/waves';
 import { Herd } from '../render/creatures';
 import { armorFactor } from '../sim/combat';
 import './bestiaryPage.css';
@@ -11,7 +11,7 @@ import { h, markup, openPage } from './dom';
 import { towerIcon } from './icons';
 import { medalTable } from './medals';
 
-const KINDS = (Object.keys(KIND_INFO) as AnyKind[]).filter((k): k is CreepKind => k !== 'test');
+const KINDS = (Object.keys(KIND_INFO) as AnyKind[]).filter(isWild);
 const wavesOf = (kind: CreepKind) => WAVES.flatMap((wave, i) => (wave.kind === kind ? [{ n: i + 1, wave }] : []));
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const whole = (v: number) => v.toLocaleString('en-GB');
@@ -100,6 +100,13 @@ function colossus() {
   return extra(name, h('p', {}, hint),
     h('p', {}, `${ARMOR_NAMES[ARMOR_OF.test]} treats all attack types alike, and the colossus is the same on every difficulty. A high score earns a medal, which pays gold.`),
     medalTable());
+}
+
+function packrat() {
+  const { name, hint } = KIND_INFO.packrat;
+  return extra(name, h('p', {}, hint),
+    h('p', {}, `Each raid costs the vault ${PACKRAT.leak}. On its first ${PACKRAT.heals} laps it gets ${pct(PACKRAT.heal)} of its health back, but it loses armour every time. It feels only ${pct(BOSS_CONTROL)} of slows and stuns, and carries ${PACKRAT.bounty} gold.`),
+    armour(ARMOR_OF.packrat), h('p', { class: 'waves' }, `Right after wave ${PACKRAT.after}`));
 }
 
 function entry(kind: CreepKind, portrait: HTMLCanvasElement, currentWave?: number) {
@@ -235,7 +242,7 @@ export function openBestiary(currentWave?: number): () => void {
     // Focusable, so that the keyboard can scroll it.
     h('section', { class: 'kinds', role: 'region', 'aria-label': 'Creeps', tabindex: 0 },
       h('p', { class: 'note' }, 'Numbers are for Normal. Armour weakens hits. Magic resistance weakens poison, burn and lightning. The armour type then raises or lowers all damage, by attack type. Bars share one scale; the pale part is growth from a creep’s first wave to its last.'),
-      ...KINDS.map((kind) => entry(kind, portraits.canvases.get(kind)!, currentWave)), gilded(), colossus()));
+      ...KINDS.map((kind) => entry(kind, portraits.canvases.get(kind)!, currentWave)), gilded(), packrat(), colossus()));
   const close = openPage('Bestiary', page, { width: '1000px', onClose: () => portraits.dispose() });
   portraits.start();
   return close;

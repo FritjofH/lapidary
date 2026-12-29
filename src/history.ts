@@ -1,4 +1,4 @@
-import { TESTS } from './data/balance';
+import { MEDALS, TESTS } from './data/balance';
 import { DIFFICULTIES, DIFFICULTY_ORDER, type Difficulty } from './data/difficulty';
 import { TOWERS } from './data/towers';
 import { KIND_INFO, WAVES } from './data/waves';
@@ -8,19 +8,20 @@ import { isTally, type Tally } from './sim/tally';
 const KEY = 'lapidary.history', MAX_GAMES = 300;
 
 /** `difficulty` and `tests` are missing on games from before they existed. `endless` is the wave reached after the win. */
-export interface Played { date: string; seed: number; won: boolean; wave: number; castle: number; kills: number; leaks: number; tally: Tally; difficulty?: Difficulty; tests?: number[]; endless?: number; daily?: string }
+export interface Played { date: string; seed: number; won: boolean; wave: number; castle: number; kills: number; leaks: number; tally: Tally; difficulty?: Difficulty; tests?: number[]; testTimes?: (number | null)[]; endless?: number; daily?: string }
 
 const count = (v: unknown) => Number.isFinite(v) && (v as number) >= 0;
 
 /** Missing is fine: such a game counts as Normal, without tests. */
 const isLevel = (v: unknown) => v === undefined || Object.hasOwn(DIFFICULTIES, String(v));
-const isScores = (v: unknown) => v === undefined || (Array.isArray(v) && v.every(count));
+const isListOf = (ok: (v: unknown) => boolean) => (v: unknown) => v === undefined || (Array.isArray(v) && v.every(ok));
+const isScores = isListOf(count), isTimes = isListOf((v) => v === null || count(v));
 
 function isPlayed(v: unknown): v is Played {
   if (typeof v !== 'object' || v === null) return false;
   const g = v as Played;
   const numbers = [g.wave, g.castle, g.kills, g.leaks].every(count) && Number.isFinite(g.seed);
-  return [numbers, typeof g.won === 'boolean', !Number.isNaN(Date.parse(g.date)), isTally(g.tally), isLevel(g.difficulty), isScores(g.tests), g.endless === undefined || count(g.endless), g.daily === undefined || typeof g.daily === 'string'].every(Boolean);
+  return [numbers, typeof g.won === 'boolean', !Number.isNaN(Date.parse(g.date)), isTally(g.tally), isLevel(g.difficulty), isScores(g.tests), isTimes(g.testTimes), g.endless === undefined || count(g.endless), g.daily === undefined || typeof g.daily === 'string'].every(Boolean);
 }
 
 /** Every finished game on this device, oldest first. */
@@ -43,7 +44,7 @@ export function remember(s: GameState): void {
   const damage = Object.fromEntries(Object.entries(s.tally.damage).map(([kind, n]) => [kind, Math.round(n)]));
   const game: Played = {
     date: new Date().toISOString(), seed: s.seed, won: s.phase === 'won', wave: Math.min(s.wave, WAVES.length),
-    castle: s.castle, kills: s.kills, leaks: s.leaks, tally: { ...s.tally, damage }, difficulty: s.difficulty, tests: s.tests,
+    castle: s.castle, kills: s.kills, leaks: s.leaks, tally: { ...s.tally, damage }, difficulty: s.difficulty, tests: s.tests, testTimes: s.testTimes,
     ...(s.daily !== null && { daily: s.daily }),
   };
   const list = history();
@@ -71,25 +72,30 @@ export function bestEndless(games: Played[], seed?: number): EndlessRun | null {
 
 export const difficultyOf = (g: { difficulty?: Difficulty }): Difficulty => g.difficulty ?? 'normal';
 
-export interface BestTest { wave: number; score: number; difficulty: Difficulty }
+/** `time` is how many seconds the colossus lasted, if it was killed. */
+interface Try { wave: number; score: number; time?: number }
+export interface BestTest extends Try { difficulty: Difficulty }
+
+/** Higher is better. Scores from when nothing could kill the colossus count as a gold medal without a time. */
+const worth = ({ wave, score, time }: Try) => Math.min(score, MEDALS[TESTS.indexOf(wave)].gold.score) + (time === undefined ? 0 : 1 / (1 + time));
 
 /** The best damage-test score of each test wave, the older game first in a tie. */
 export function bestTests(games: Played[]): BestTest[] {
   return TESTS.flatMap((wave, i) => {
-    const scores = games.flatMap((g) => (g.tests?.[i] ? [{ wave, score: g.tests[i], difficulty: difficultyOf(g) }] : []));
-    return scores.length === 0 ? [] : [scores.reduce((best, s) => (s.score > best.score ? s : best))];
+    const scores = games.flatMap((g) => (g.tests?.[i] ? [{ wave, score: g.tests[i], time: g.testTimes?.[i] ?? undefined, difficulty: difficultyOf(g) }] : []));
+    return scores.length === 0 ? [] : [scores.reduce((best, s) => (worth(s) > worth(best) ? s : best))];
   });
 }
 
-export interface TestResult { wave: number; score: number; best: boolean }
+export interface TestResult extends Try { best: boolean }
 
 /** This finished game's scores. Call it after `remember`: the game is then the last one stored, and is not compared with itself. */
-export function testResults(s: Pick<GameState, 'seed' | 'wave' | 'kills' | 'tests'>): TestResult[] {
+export function testResults(s: Pick<GameState, 'seed' | 'wave' | 'kills' | 'tests' | 'testTimes'>): TestResult[] {
   const games = history(), last = games.at(-1), stored = last !== undefined && sameGame(last, s);
   const before = bestTests(games.slice(0, -1));
   return s.tests.map((score, i) => {
-    const old = before.find((b) => b.wave === TESTS[i])?.score ?? 0;
-    return { wave: TESTS[i], score, best: stored && score > old };
+    const now = { wave: TESTS[i], score, time: s.testTimes[i] ?? undefined }, old = before.find((b) => b.wave === now.wave);
+    return { ...now, best: stored && worth(now) > (old ? worth(old) : 0) };
   });
 }
 

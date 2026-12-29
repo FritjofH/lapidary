@@ -2,7 +2,6 @@ import './hud.css';
 import { KILL_BONUS, killBonus, MAX_MVP, ODDS, swapCost } from '../data/balance';
 import { SLATES } from '../data/slates';
 import { TOWERS } from '../data/towers';
-import { KIND_INFO, waveFor, type Wave } from '../data/waves';
 import type { Laying } from '../preview';
 import { buildFighters } from '../sim/combat';
 import type { Game } from '../sim/game';
@@ -16,7 +15,7 @@ import { h, markup } from './dom';
 import { short as fmt } from './format';
 import { towerIcon } from './icons';
 import { Meter } from './meter';
-import { WaveInfo } from './waveInfo';
+import { WaveInfo, waveName } from './waveInfo';
 
 export interface HudActions extends Omit<DockActions, 'wish'> {
   setSpeed(): void;
@@ -39,8 +38,9 @@ function panelKey({ game: { state: s }, selected, stone, laying }: HudModel): st
   return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates], laying?.kind, selected, stone, stones, s.slates.length, s.swaps, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp, killBonus(t.kills)])]);
 }
 
-function waveProgress({ testing, combat, state }: Game, wave: Wave): string {
-  if (testing) return `${fmt(combat!.testScore)} damage`;
+function waveProgress({ testing, extra, wave, combat, state }: Game): string {
+  if (testing) return `${fmt(combat!.testScore)} of ${fmt(wave.hp)} damage`;
+  if (extra) return `${fmt(combat!.creeps[0]?.hp ?? wave.hp)} of ${fmt(wave.hp)} HP`;
   return state.phase === 'wave' ? `${combat?.remaining ?? 0} of ${wave.count} left` : `${wave.count} × ${fmt(wave.hp)} HP`;
 }
 
@@ -133,9 +133,9 @@ export class Hud {
   }
 
   private updateBar({ game, speed, paused }: HudModel) {
-    const s = game.state, wave = waveFor(s.wave, s.difficulty), kind = KIND_INFO[game.testing ? 'test' : wave.kind];
-    set(this.wave, game.testing ? 'Damage test' : `Wave ${s.wave} · ${wave.gilded ? 'Gilded ' : ''}${kind.name}`);
-    set(this.waveHint, waveProgress(game, wave));
+    const s = game.state;
+    set(this.wave, game.testing ? 'Damage test' : game.extra ? waveName(game.wave) : `Wave ${s.wave} · ${waveName(game.wave)}`);
+    set(this.waveHint, waveProgress(game));
     set(this.vault, String(s.castle));
     this.vaultBox.classList.toggle('low', s.castle <= 30);
     set(this.gold, fmt(s.gold));

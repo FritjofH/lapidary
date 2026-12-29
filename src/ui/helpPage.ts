@@ -6,7 +6,7 @@ import {
 import { DIFFICULTIES, DIFFICULTY_ORDER } from '../data/difficulty';
 import { isRare, SLATE_GAP, SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
 import { GEM_NAMES, GEM_TYPES, QUALITY_NAMES, RECIPES, TOWERS, type GemType } from '../data/towers';
-import { GILDED, FINAL_EVERY, KIND_INFO, WAVES, type CreepKind } from '../data/waves';
+import { GILDED, FINAL_EVERY, KIND_INFO, PACKRAT, WAVES, type CreepKind } from '../data/waves';
 import { GEM_COLORS } from '../render/palette';
 import { cellIndex, findRoute, pathLength } from '../sim/grid';
 import { STONE } from '../sim/state';
@@ -151,6 +151,7 @@ function special() {
     p(b(`${KIND_INFO.flying.name} fly over the maze`), ` in straight lines from checkpoint to checkpoint. They first come in wave ${flying[0]}. Every gem can hit them, so keep some close to those lines.`),
     p(b(`A ${KIND_INFO.boss.name} comes alone`), ` in waves ${bosses.join(', ')}. It feels only ${pct(BOSS_CONTROL)} of slows and stuns, and costs the vault ${leak} HP if it gets through.`),
     p(b(`Every ${GILDED.every}th wave is gilded.`), ` Its creeps have ${pct(GILDED.hp - 1)} more health and carry ${GILDED.bounty} times the gold. Their gilt coat replaces their usual armour type.`),
+    p(b(`${KIND_INFO.packrat.name} follows wave ${PACKRAT.after}`), ` at once. ${KIND_INFO.packrat.hint} Each raid costs the vault ${PACKRAT.leak}. It heals a little on its first ${PACKRAT.heals} laps, and loses armour on every one.`),
     p(b(`${KIND_INFO.final.name} comes last,`), ` in wave ${WAVES.length}. Its armour type goes from ${FINAL_COATS.map((c) => ARMOR_NAMES[c].toLowerCase()).join(' to ')} as it loses health. With each change it shakes off slows and poison, and speeds up. If it reaches the vault, the game is lost.`));
 }
 
@@ -208,7 +209,7 @@ function armourTypes() {
 function damageTests() {
   return section('Damage tests',
     p(`After each of waves ${TESTS.join(', ')}, a ${KIND_INFO.test.name.toLowerCase()} walks your maze. ${KIND_INFO.test.hint}`),
-    p('It is the same on every difficulty, so you can compare your scores. The best ones are kept in Statistics. A high score earns a medal, which pays gold at once.'),
+    p('It is the same on every difficulty, so you can compare your scores. The best ones are kept in Statistics. A high score earns a medal, which pays gold at once. Of two kills, the faster one is better.'),
     medalTable());
 }
 

@@ -9,7 +9,7 @@ import { results } from '../save';
 import { h, markup, openPage } from './dom';
 import { day, kills, num, outcome, percent, plural, short } from './format';
 import { towerIcon } from './icons';
-import { medalBadge } from './medals';
+import { killTime, medalBadge } from './medals';
 
 const TOP = 5;
 
@@ -37,7 +37,7 @@ function damageTests(games: Played[]) {
   const best = bestTests(games);
   return h('section', {}, h('h3', {}, 'Best damage tests'),
     best.length === 0 && h('p', { class: 'dim' }, `The first one comes after wave ${TESTS[0]}.`),
-    h('ul', { class: 'lines' }, ...best.map((t) => h('li', {}, h('b', {}, `Wave ${t.wave}`), h('span', {}, medalBadge(t.wave, t.score), ' ', num(t.score), h('small', {}, DIFFICULTIES[t.difficulty].name))))));
+    h('ul', { class: 'lines' }, ...best.map((t) => h('li', {}, h('b', {}, `Wave ${t.wave}`), h('span', {}, medalBadge(t.wave, t.score), ' ', killTime(t.time) || num(t.score), h('small', {}, DIFFICULTIES[t.difficulty].name))))));
 }
 
 function totals() {
