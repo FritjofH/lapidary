@@ -81,3 +81,13 @@ button.special { border-color: var(--brass); color: var(--brass); }
   body:has(.book:not([hidden])) .dock { left: 50%; max-width: calc(100vw - 16px); }
 }
 @media (max-width: 380px) { .odds .bars { display: none; } }
+
+.buy { display: flex; align-items: center; gap: 8px; line-height: 1.15; white-space: nowrap; }
+.buy .cost, .prompt .buy .cost { display: inline; color: var(--brass); font-size: 12px; }
+.buy:disabled { opacity: 0.5; cursor: default; }
+.prompt .armor { color: var(--brass); }
+.wishes { flex-direction: column; gap: 8px; }
+.wishes > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.wishes button { padding: 4px 8px; }
+.slates { flex-wrap: wrap; justify-content: center; gap: 8px; }
+@media (max-width: 720px) { .prompt { flex-wrap: wrap; } }

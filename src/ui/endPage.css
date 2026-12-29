@@ -27,6 +27,11 @@
 .end .bar i { display: block; height: 100%; background: var(--brass); }
 .end small { display: block; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 
+.end .tests { margin: 10px 0 0; padding: 0; list-style: none; }
+.end .tests li { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.end .tests li:first-child { border-top: 0; }
+.end .tests .score { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+
 .end .records { counter-reset: rank; }
 .end .records li { counter-increment: rank; display: grid; grid-template-columns: 28px 1fr; padding: 10px 0; border-top: 1px solid var(--line); }
 .end .records li:first-child { border-top: 0; padding-top: 0; }

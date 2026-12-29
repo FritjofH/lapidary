@@ -15,6 +15,9 @@ export type Effect =
   | { k: 'burn'; dps: number; radius: number }
   | { k: 'aura'; stat: AuraStat; amount: number; radius: number }
   | { k: 'curse'; stat: CurseStat; amount: number; radius: number; airOnly?: boolean }
+  // Slates, on creatures that walk over them
+  | { k: 'spores'; dps: number; radius: number }
+  | { k: 'hold'; time: number; radius: number }
   // On kill
   | { k: 'greed'; chance: number; mult: number }
   | { k: 'mend'; chance: number };

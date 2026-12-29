@@ -1,4 +1,9 @@
-export type CreepKind = 'normal' | 'swarm' | 'fast' | 'armored' | 'warded' | 'flying' | 'boss';
+import { DIFFICULTIES, HASTE_FROM, type Difficulty } from './difficulty';
+
+export type CreepKind = 'normal' | 'swarm' | 'fast' | 'armored' | 'warded' | 'flying' | 'boss' | 'test';
+
+/** Creatures that come in ordinary waves. */
+export type WildKind = Exclude<CreepKind, 'test'>;
 
 export interface Wave {
   kind: CreepKind;
@@ -24,11 +29,12 @@ export const KIND_INFO: Record<CreepKind, { name: string; hint: string }> = {
   warded: { name: 'Rune frogs', hint: 'Resist poison, burn and lightning.' },
   flying: { name: 'Wasps', hint: 'They ignore the maze and fly from checkpoint to checkpoint.' },
   boss: { name: 'Tyrant', hint: 'One huge creep that shrugs off most slows and stuns.' },
+  test: { name: 'Stone colossus', hint: 'It cannot be killed and does no harm. The damage it takes is your score.' },
 };
 
-const CYCLE: CreepKind[] = ['normal', 'swarm', 'fast', 'flying', 'armored', 'normal', 'warded', 'flying', 'swarm', 'boss'];
+const CYCLE: WildKind[] = ['normal', 'swarm', 'fast', 'flying', 'armored', 'normal', 'warded', 'flying', 'swarm', 'boss'];
 
-const SHAPE: Record<CreepKind, { count: number; hp: number; speed: number; armor: number; magic: number; leak: number; gap: number }> = {
+const SHAPE: Record<WildKind, { count: number; hp: number; speed: number; armor: number; magic: number; leak: number; gap: number }> = {
   normal: { count: 10, hp: 1, speed: 2.3, armor: 1, magic: 0.1, leak: 2, gap: 0.9 },
   swarm: { count: 20, hp: 0.5, speed: 2.5, armor: 0.5, magic: 0, leak: 1, gap: 0.45 },
   fast: { count: 10, hp: 0.8, speed: 3.6, armor: 0.7, magic: 0.1, leak: 2, gap: 0.8 },
@@ -52,7 +58,9 @@ function baseHp(n: number): number {
   return h0 * Math.pow(h1 / h0, (n - w0) / (w1 - w0));
 }
 
-function makeWave(n: number): Wave {
+type WildWave = Wave & { kind: WildKind };
+
+function makeWave(n: number): WildWave {
   const kind = CYCLE[(n - 1) % 10];
   const s = SHAPE[kind];
   const purse = 10 + n * 2.5;
@@ -63,4 +71,13 @@ function makeWave(n: number): Wave {
   };
 }
 
-export const WAVES: Wave[] = Array.from({ length: 50 }, (_, i) => makeWave(i + 1));
+export const WAVES: WildWave[] = Array.from({ length: 50 }, (_, i) => makeWave(i + 1));
+
+/** A wave as a difficulty makes it. */
+export function waveFor(n: number, difficulty: Difficulty): Wave {
+  const w = WAVES[n - 1], d = DIFFICULTIES[difficulty], hasty = n >= HASTE_FROM && w.kind !== 'flying';
+  return { ...w, hp: Math.round(w.hp * d.hp), armor: w.armor + d.armor, speed: w.speed * (hasty ? d.haste : 1) };
+}
+
+/** The colossus is the same on every difficulty, so that scores can be compared. Its health is more than any maze can deal. */
+export const testWave = (n: number): Wave => ({ kind: 'test', count: 1, hp: 1e12, speed: 1.7, armor: Math.round(n * 0.35), magic: 0.1, bounty: 0, leak: 0, gap: 1 });

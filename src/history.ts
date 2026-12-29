@@ -1,3 +1,5 @@
+import { TESTS } from './data/balance';
+import { DIFFICULTIES, DIFFICULTY_ORDER, type Difficulty } from './data/difficulty';
 import { TOWERS } from './data/towers';
 import { KIND_INFO, WAVES } from './data/waves';
 import type { GameState } from './sim/state';
@@ -5,15 +7,20 @@ import { isTally, type Tally } from './sim/tally';
 
 const KEY = 'lapidary.history', MAX_GAMES = 300;
 
-export interface Played { date: string; seed: number; won: boolean; wave: number; castle: number; kills: number; leaks: number; tally: Tally }
+/** `difficulty` and `tests` are missing on games from before they existed. */
+export interface Played { date: string; seed: number; won: boolean; wave: number; castle: number; kills: number; leaks: number; tally: Tally; difficulty?: Difficulty; tests?: number[] }
 
 const count = (v: unknown) => Number.isFinite(v) && (v as number) >= 0;
+
+/** Missing is fine: such a game counts as Normal, without tests. */
+const isLevel = (v: unknown) => v === undefined || Object.hasOwn(DIFFICULTIES, String(v));
+const isScores = (v: unknown) => v === undefined || (Array.isArray(v) && v.every(count));
 
 function isPlayed(v: unknown): v is Played {
   if (typeof v !== 'object' || v === null) return false;
   const g = v as Played;
   const numbers = [g.wave, g.castle, g.kills, g.leaks].every(count) && Number.isFinite(g.seed);
-  return numbers && typeof g.won === 'boolean' && !Number.isNaN(Date.parse(g.date)) && isTally(g.tally);
+  return [numbers, typeof g.won === 'boolean', !Number.isNaN(Date.parse(g.date)), isTally(g.tally), isLevel(g.difficulty), isScores(g.tests)].every(Boolean);
 }
 
 /** Every finished game on this device, oldest first. */
@@ -24,20 +31,45 @@ export function history(): Played[] {
   } catch { return []; }
 }
 
-const sameGame = (a: Played, b: Played) => a.seed === b.seed && a.wave === b.wave && a.kills === b.kills;
+type Finished = Pick<Played, 'seed' | 'wave' | 'kills'>;
+const sameGame = (a: Finished, b: Finished) => a.seed === b.seed && a.wave === b.wave && a.kills === b.kills;
 
 /** Safe to call again for the same finished game: it is counted once. */
 export function remember(s: GameState): void {
   const damage = Object.fromEntries(Object.entries(s.tally.damage).map(([kind, n]) => [kind, Math.round(n)]));
   const game: Played = {
     date: new Date().toISOString(), seed: s.seed, won: s.phase === 'won', wave: Math.min(s.wave, WAVES.length),
-    castle: s.castle, kills: s.kills, leaks: s.leaks, tally: { ...s.tally, damage },
+    castle: s.castle, kills: s.kills, leaks: s.leaks, tally: { ...s.tally, damage }, difficulty: s.difficulty, tests: s.tests,
   };
   const list = history(), last = list.at(-1);
   if (last && sameGame(last, game)) return;
   try {
     localStorage.setItem(KEY, JSON.stringify([...list, game].slice(-MAX_GAMES)));
   } catch { /* Blocked or full: this game is not counted. */ }
+}
+
+export const difficultyOf = (g: { difficulty?: Difficulty }): Difficulty => g.difficulty ?? 'normal';
+
+export interface BestTest { wave: number; score: number; difficulty: Difficulty }
+
+/** The best damage-test score of each test wave, the older game first in a tie. */
+export function bestTests(games: Played[]): BestTest[] {
+  return TESTS.flatMap((wave, i) => {
+    const scores = games.flatMap((g) => (g.tests?.[i] ? [{ wave, score: g.tests[i], difficulty: difficultyOf(g) }] : []));
+    return scores.length === 0 ? [] : [scores.reduce((best, s) => (s.score > best.score ? s : best))];
+  });
+}
+
+export interface TestResult { wave: number; score: number; best: boolean }
+
+/** This finished game's scores. Call it after `remember`: the game is then the last one stored, and is not compared with itself. */
+export function testResults(s: Pick<GameState, 'seed' | 'wave' | 'kills' | 'tests'>): TestResult[] {
+  const games = history(), last = games.at(-1), stored = last !== undefined && sameGame(last, s);
+  const before = bestTests(games.slice(0, -1));
+  return s.tests.map((score, i) => {
+    const old = before.find((b) => b.wave === TESTS[i])?.score ?? 0;
+    return { wave: TESTS[i], score, best: stored && score > old };
+  });
 }
 
 export interface Ranked { kind: string; amount: number; share: number }
@@ -53,8 +85,12 @@ function rank(maps: Record<string, number>[], known: object): Ranked[] {
 export function summarize(games: Played[]) {
   if (games.length === 0) return null;
   const sum = (of: (g: Played) => number) => games.reduce((n, g) => n + of(g), 0);
+  const byDifficulty = DIFFICULTY_ORDER.map((difficulty) => {
+    const own = games.filter((g) => difficultyOf(g) === difficulty);
+    return { difficulty, games: own.length, wins: own.filter((g) => g.won).length };
+  }).filter((d) => d.games > 0);
   return {
-    games: games.length, wins: sum((g) => Number(g.won)), averageWave: sum((g) => g.wave) / games.length,
+    byDifficulty, games: games.length, wins: sum((g) => Number(g.won)), averageWave: sum((g) => g.wave) / games.length,
     kills: sum((g) => g.kills), leaks: sum((g) => g.leaks),
     made: rank(games.map((g) => g.tally.made), TOWERS), damage: rank(games.map((g) => g.tally.damage), TOWERS), leaked: rank(games.map((g) => g.tally.leaks), KIND_INFO),
   };

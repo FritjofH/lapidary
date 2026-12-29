@@ -9,7 +9,7 @@ import { faceAhead } from '../src/render/creatures';
 /** A bone at the front and one at the back of each model the game ships. */
 const ENDS: Record<CreepKind, [model: string, front: string, back: string]> = {
   normal: ['Spider', 'Head', 'Abdomen'], swarm: ['Rat', 'Head', 'Tail7'], fast: ['Snake_angry', 'Neck', 'Tail3'], armored: ['Crab', 'EyebrowL', 'Body'],
-  warded: ['Frog', 'Head', 'Hips'], flying: ['Wasp', 'Head', 'Abdomen3'], boss: ['Trex', 'Head', 'Tail5'],
+  warded: ['Frog', 'Head', 'Hips'], flying: ['Wasp', 'Head', 'Abdomen3'], boss: ['Trex', 'Head', 'Tail5'], test: ['Trex', 'Head', 'Tail5'],
 };
 
 beforeAll(async () => {

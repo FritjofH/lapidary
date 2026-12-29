@@ -1,4 +1,5 @@
 import './meter.css';
+import { SLATES, type SlateKind } from '../data/slates';
 import { TOWERS } from '../data/towers';
 import { changeSettings, settings } from '../settings';
 import type { Game } from '../sim/game';
@@ -12,6 +13,7 @@ const TOP = 10, REFRESH_MS = 250;
 
 export interface Standing { tower: Tower; damage: number; share: number }
 
+const nameOf = (kind: string) => TOWERS[kind]?.name ?? SLATES[kind as SlateKind].name;
 const damageIn = (t: Tower, scope: Scope) => (scope === 'wave' ? t.waveDamage : t.totalDamage);
 
 /** The towers that did the most damage, best first. `share` is relative to the best one. */
@@ -51,7 +53,7 @@ class Row {
     this.button.classList.toggle('on', tower.id === selected);
     if (tower.kind === this.kind) return;
     this.kind = tower.kind;
-    this.name.textContent = TOWERS[tower.kind].name;
+    this.name.textContent = nameOf(tower.kind);
     this.icon.replaceChildren(markup(towerIcon(tower.kind, 22)));
   }
 }
@@ -86,7 +88,7 @@ export class Meter {
     this.root.hidden = !settings.meter;
     if (this.root.hidden || now - this.drawnAt < REFRESH_MS) return;
     this.drawnAt = now;
-    const list = standings(game.state.towers, this.scope), seconds = game.combat?.seconds ?? 0;
+    const list = standings([...game.state.towers, ...game.state.slates], this.scope), seconds = game.combat?.seconds ?? 0;
     this.empty.hidden = list.length > 0;
     this.rows.forEach((row, i) => row.fill(list[i], list[i] ? reading(list[i].damage, this.scope, seconds) : '', selected));
   }

@@ -32,6 +32,11 @@
 .help .gems p + p { font-size: 13px; color: var(--dim); }
 .help .gems p b { color: var(--text); }
 
+.help .gems .pair { flex: none; display: flex; align-self: start; }
+.help .armour th, .help .armour td { text-align: left; }
+.help .armour .attack { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.help .armour .attack span { display: inline-flex; gap: 4px; }
+
 @media (max-width: 640px) {
   .help .maze, .help .gems { grid-template-columns: minmax(0, 1fr); }
   .help th, .help td { padding: 6px 4px; font-size: 13px; }

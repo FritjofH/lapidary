@@ -25,6 +25,13 @@ function legs(color: string, reach: number, height: number, thick = 0.035) {
 const eyes = (x: number, y: number, z: number, size: number, color: string) =>
   [-1, 1].map((side) => part(ball(0), color, [x, y, side * z], [size, size, size]));
 
+const tyrant = () => [
+  part(ball(), '#4a3040', [-0.1, 0.75, 0], [0.95, 0.6, 0.72]), part(ball(), '#2c1d28', [0.85, 0.6, 0], [0.36, 0.32, 0.38]),
+  ...[-0.6, -0.2, 0.2].flatMap((x, i) => [-0.25, 0.25].map((z) => part(spike(), '#d86bff', [x, 1.35 - Math.abs(i - 1) * 0.1, z], [0.13, 0.6, 0.13], [z, 0, 0]))),
+  ...[-1, 1].map((side) => part(spike(), '#d9c7a0', [1.25, 0.55, side * 0.2], [0.09, 0.5, 0.09], [0, 0, -Math.PI / 2])),
+  ...legs('#1d141b', 0.72, 0.5, 0.11).map((g) => g.scale(1.9, 1, 1)), ...eyes(1.12, 0.74, 0.18, 0.08, '#ffb03a'),
+];
+
 /** Simple figures for when the art did not load. All creeps face +x and are about one cell long. */
 const BODIES: Record<CreepKind, () => THREE.BufferGeometry[]> = {
   normal: () => [
@@ -51,12 +58,8 @@ const BODIES: Record<CreepKind, () => THREE.BufferGeometry[]> = {
     part(ball(), '#d9cdb4', [-0.05, 0, 0], [0.3, 0.12, 0.12]), part(ball(), '#a8977a', [0.24, 0.02, 0], [0.1, 0.1, 0.1]),
     ...eyes(0.3, 0.05, 0.07, 0.04, '#7a2c2c'), ...[-1, 1].map((side) => part(ball(0), '#efe3c4', [0, 0.1, side * 0.35], [0.2, 0.02, 0.3])),
   ],
-  boss: () => [
-    part(ball(), '#4a3040', [-0.1, 0.75, 0], [0.95, 0.6, 0.72]), part(ball(), '#2c1d28', [0.85, 0.6, 0], [0.36, 0.32, 0.38]),
-    ...[-0.6, -0.2, 0.2].flatMap((x, i) => [-0.25, 0.25].map((z) => part(spike(), '#d86bff', [x, 1.35 - Math.abs(i - 1) * 0.1, z], [0.13, 0.6, 0.13], [z, 0, 0]))),
-    ...[-1, 1].map((side) => part(spike(), '#d9c7a0', [1.25, 0.55, side * 0.2], [0.09, 0.5, 0.09], [0, 0, -Math.PI / 2])),
-    ...legs('#1d141b', 0.72, 0.5, 0.11).map((g) => g.scale(1.9, 1, 1)), ...eyes(1.12, 0.74, 0.18, 0.08, '#ffb03a'),
-  ],
+  boss: tyrant,
+  test: tyrant,
 };
 
 export const creepGeometry = (kind: CreepKind) => mergeGeometries(BODIES[kind]());

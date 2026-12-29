@@ -1,7 +1,9 @@
 import './endPage.css';
 import { CASTLE_HP, MAX_MVP } from '../data/balance';
+import { DIFFICULTIES } from '../data/difficulty';
 import { TOWERS } from '../data/towers';
 import { WAVES } from '../data/waves';
+import { testResults } from '../history';
 import { recordResult, results } from '../save';
 import type { GameState, Tower } from '../sim/state';
 import { h, markup, openPage } from './dom';
@@ -43,6 +45,12 @@ function summary(s: GameState) {
     best ? h('p', { class: 'best' }, 'Your best game yet') : top && h('p', { class: 'dim' }, `Your best: ${outcome(top)}, ${kills(top.kills)}`));
 }
 
+function damageTests(s: GameState) {
+  return h('section', {}, h('h3', {}, 'Damage tests'),
+    h('ul', { class: 'tests' }, ...testResults(s).map(({ wave, score, best }) =>
+      h('li', {}, h('b', {}, `Wave ${wave}`), best && h('span', { class: 'best' }, 'New best'), h('span', { class: 'score' }, num(score))))));
+}
+
 export function openEnd(state: GameState, actions: { onAgain: () => void; onMenu: () => void }): () => void {
   const won = state.phase === 'won';
   let next = actions.onMenu;
@@ -56,7 +64,8 @@ export function openEnd(state: GameState, actions: { onAgain: () => void; onMenu
       h('button', { class: 'primary', onclick: () => { next = actions.onAgain; close(); } }, won ? 'Play again' : 'Try again'),
       h('button', { onclick: () => close() }, 'Main menu')),
     bestTowers(state),
-    h('p', { class: 'dim seed' }, 'Seed ', h('span', {}, String(state.seed))));
+    state.tests.length > 0 && damageTests(state),
+    h('p', { class: 'dim seed' }, `${DIFFICULTIES[state.difficulty].name} · Seed `, h('span', {}, String(state.seed))));
   const close = openPage(won ? 'The vault is safe' : 'The vault has fallen', content, { width: '560px', onClose: () => next() });
   // A key still held from the fight must not press a button here.
   top.focus();

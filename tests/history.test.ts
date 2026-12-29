@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { history, remember, summarize, type Played } from '../src/history';
+import { bestTests, history, remember, summarize, testResults, type Played } from '../src/history';
 import { loadGame, saveGame } from '../src/save';
 import { autoplay } from '../src/sim/autoplay';
 import { newState, type GameState } from '../src/sim/state';
@@ -82,5 +82,35 @@ describe('summary', () => {
     expect(s.made).toEqual([{ kind: 'gold', amount: 5, share: 1 }, { kind: 'silver', amount: 2, share: 0.4 }]);
     expect(s.damage.map((r) => [r.kind, r.amount])).toEqual([['silver', 190], ['R1', 10]]);
     expect(s.leaked.map((r) => [r.kind, r.amount])).toEqual([['boss', 6], ['flying', 4]]);
+  });
+});
+
+describe('difficulty and damage tests', () => {
+  const played = (change: Partial<Played>): Played =>
+    ({ date: '2026-12-28T10:00:00Z', seed: 1, won: false, wave: 20, castle: 0, kills: 100, leaks: 5, tally: { made: {}, damage: {}, leaks: {} }, ...change });
+  it('counts games from before there was a choice as Normal, without tests', () => {
+    const s = summarize([played({}), played({ won: true }), played({ difficulty: 'hard', won: true })])!;
+    expect(s.byDifficulty).toEqual([{ difficulty: 'normal', games: 2, wins: 1 }, { difficulty: 'hard', games: 1, wins: 1 }]);
+    expect(bestTests([played({})])).toEqual([]);
+  });
+  it('finds the best score of each test, and what it was played on', () => {
+    const games = [played({ tests: [100, 900] }), played({ tests: [300], difficulty: 'easy' })];
+    expect(bestTests(games)).toEqual([{ wave: 15, score: 300, difficulty: 'easy' }, { wave: 30, score: 900, difficulty: 'normal' }]);
+  });
+  it('drops entries with a damaged difficulty or score list', () => {
+    const good = played({ difficulty: 'extreme', tests: [5] });
+    store.set(KEY, JSON.stringify([good, { ...good, difficulty: 'constructor' }, { ...good, tests: 'x' }, { ...good, tests: [-1] }]));
+    expect(history()).toEqual([good]);
+  });
+  it('marks a new best against earlier games only, though this one is already stored', () => {
+    remember(lost(1, { wave: 40, tests: [100, 900] }));
+    const now = lost(2, { wave: 40, tests: [200, 500] });
+    remember(now);
+    expect(testResults(now)).toEqual([{ wave: 15, score: 200, best: true }, { wave: 30, score: 500, best: false }]);
+  });
+  it('claims no best when storage is blocked', () => {
+    const fail = () => { throw new Error('blocked'); };
+    vi.stubGlobal('localStorage', { getItem: fail, setItem: fail, removeItem: fail });
+    expect(testResults(lost(1, { tests: [10] }))[0].best).toBe(false);
   });
 });

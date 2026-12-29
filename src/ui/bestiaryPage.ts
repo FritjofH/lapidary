@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { BOSS_CONTROL } from '../data/balance';
-import { GEM_NAMES, TOWERS, type GemType } from '../data/towers';
-import { KIND_INFO, WAVES, type CreepKind, type Wave } from '../data/waves';
+import { ARMOR_NAMES, ARMOR_OF, ATTACK_NAMES, ATTACK_OF, matchOf, RESIST, WEAK, type AttackType } from '../data/armor';
+import { BOSS_CONTROL, TESTS } from '../data/balance';
+import { GEM_NAMES, GEM_TYPES, TOWERS, type GemType } from '../data/towers';
+import { KIND_INFO, WAVES, type CreepKind as AnyKind, type WildKind as CreepKind, type Wave } from '../data/waves';
 import { Herd } from '../render/creatures';
 import { armorFactor } from '../sim/combat';
 import './bestiaryPage.css';
 import { h, markup, openPage } from './dom';
 import { towerIcon } from './icons';
 
-const KINDS = Object.keys(KIND_INFO) as CreepKind[];
+const KINDS = (Object.keys(KIND_INFO) as AnyKind[]).filter((k): k is CreepKind => k !== 'test');
 const wavesOf = (kind: CreepKind) => WAVES.flatMap((wave, i) => (wave.kind === kind ? [{ n: i + 1, wave }] : []));
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const whole = (v: number) => v.toLocaleString('en-GB');
@@ -33,8 +34,8 @@ function mostArmourLoss(kind: CreepKind) {
 }
 const topazTargets = TOWERS.Y1.effects.find((e) => e.k === 'multi')!.targets;
 
-const ADVICE: Record<CreepKind, { good: Advice[]; poor?: Advice }> = {
-  normal: { good: [{ gems: ['Q', 'D'], why: 'The most damage to one creep, and nothing here resists it much.' }] },
+export const ADVICE: Record<CreepKind, { good: Advice[]; poor?: Advice }> = {
+  normal: { good: [{ gems: ['D'], why: 'Hard single hits, of the kind hide is weak to.' }, { gems: ['Y'], why: `Sharp too, and hits ${topazTargets} at once.` }] },
   swarm: {
     good: [{ gems: ['R'], why: 'They walk close together, so its splash catches several.' }, { gems: ['Y'], why: `Hits ${topazTargets} at once.` }],
     poor: { gems: ['D'], why: 'One hit at a time is slow work on a crowd.' },
@@ -45,7 +46,7 @@ const ADVICE: Record<CreepKind, { good: Advice[]; poor?: Advice }> = {
     poor: { gems: ['D', 'Q'], why: `Without amethyst, armour blocks up to ${mostArmourLoss('armored')} of their hits.` },
   },
   warded: {
-    good: [{ gems: ['D', 'Q', 'R'], why: 'Their hits are not magic, so nothing is resisted.' }],
+    good: [{ gems: ['R'], why: 'Slime is weak to fire, and splash is not magic.' }, { gems: ['D', 'Y'], why: 'Their hits are not magic, so nothing is resisted.' }],
     poor: { gems: ['G'], why: `Loses ${pct(wavesOf('warded')[0].wave.magic)} of its poison damage.` },
   },
   flying: {
@@ -53,7 +54,7 @@ const ADVICE: Record<CreepKind, { good: Advice[]; poor?: Advice }> = {
     poor: { gems: ['R'], why: 'They fly spread out, so splash seldom finds a second one.' },
   },
   boss: {
-    good: [{ gems: ['Q', 'D'], why: 'The most damage to one creep.' }, { gems: ['P'], why: 'Strips its armour for every other tower.' }],
+    good: [{ gems: ['D'], why: 'Hard single hits, of the kind hide is weak to.' }, { gems: ['P'], why: 'Strips its armour for every other tower.' }],
     poor: { gems: ['B'], why: `It feels only ${pct(BOSS_CONTROL)} of a slow.` },
   },
 };
@@ -82,6 +83,28 @@ function advice({ gems, why }: Advice, label?: string) {
     h('span', {}, h('b', {}, label ? `${label}: ` : '', gems.map((g) => GEM_NAMES[g]).join(', ')), ` ${why}`));
 }
 
+function matchRow(label: string, attack: AttackType, factor: number) {
+  const gems = GEM_TYPES.filter((g) => ATTACK_OF[g] === attack), change = Math.round((factor - 1) * 100);
+  return h('li', {}, h('span', { class: 'dim' }, label), h('b', {}, ATTACK_NAMES[attack]),
+    h('span', { class: 'gems', role: 'img', 'aria-label': gems.map((g) => GEM_NAMES[g]).join(', ') }, ...gems.map((g) => markup(towerIcon(`${g}1`, 20)))),
+    h('span', { class: factor > 1 ? 'more' : 'less' }, `${change > 0 ? '+' : '−'}${Math.abs(change)}%`));
+}
+
+function armour(kind: CreepKind) {
+  const { weak, resists } = matchOf(kind);
+  return h('ul', { class: 'match' }, h('li', {}, h('span', { class: 'dim' }, 'Armour type'), h('b', {}, ARMOR_NAMES[ARMOR_OF[kind]])),
+    weak && matchRow('Weak to', weak, WEAK), resists && matchRow('Resists', resists, RESIST));
+}
+
+/** Not a wave of its own, so it stands apart from the others. */
+function colossus() {
+  const { name, hint } = KIND_INFO.test;
+  return h('article', { class: 'colossus', 'aria-label': name }, h('div', { class: 'about' },
+    h('h3', {}, name), h('p', {}, hint),
+    h('p', {}, `${ARMOR_NAMES[ARMOR_OF.test]} treats all attack types alike, and the colossus is the same on every difficulty.`),
+    h('p', { class: 'waves' }, `Damage tests, right after waves ${TESTS.join(', ')}`)));
+}
+
 function entry(kind: CreepKind, portrait: HTMLCanvasElement, currentWave?: number) {
   const { name, hint } = KIND_INFO[kind], { good, poor } = ADVICE[kind];
   const waves = wavesOf(kind).flatMap(({ n }, i) => [i > 0 && ', ', n === currentWave ? h('strong', {}, `${n} (now)`) : n]);
@@ -90,6 +113,7 @@ function entry(kind: CreepKind, portrait: HTMLCanvasElement, currentWave?: numbe
     h('div', { class: 'about' },
       h('h3', {}, mark(kind, 16), name),
       h('p', {}, hint),
+      armour(kind),
       h('ul', {}, ...good.map((a) => advice(a)), poor && advice(poor, 'Less use')),
       h('p', { class: 'waves' }, 'Waves ', ...waves)),
     h('dl', {}, ...TRAITS.map((t) => traitRow(t, kind))));
@@ -213,8 +237,8 @@ export function openBestiary(currentWave?: number): () => void {
     timeline(currentWave),
     // Focusable, so that the keyboard can scroll it.
     h('section', { class: 'kinds', role: 'region', 'aria-label': 'Creeps', tabindex: 0 },
-      h('p', { class: 'note' }, 'Armour weakens hits. Magic resistance weakens poison, burn and lightning. Bars share one scale; the pale part is growth from a creep’s first wave to its last.'),
-      ...KINDS.map((kind) => entry(kind, portraits.canvases.get(kind)!, currentWave))));
+      h('p', { class: 'note' }, 'Numbers are for Normal. Armour weakens hits. The armour type adds to that or takes away, but only for hits. Magic resistance weakens poison, burn and lightning. Bars share one scale; the pale part is growth from a creep’s first wave to its last.'),
+      ...KINDS.map((kind) => entry(kind, portraits.canvases.get(kind)!, currentWave)), colossus()));
   const close = openPage('Bestiary', page, { width: '1000px', onClose: () => portraits.dispose() });
   portraits.start();
   return close;

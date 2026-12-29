@@ -42,3 +42,11 @@
   .bestiary article { grid-template-columns: 64px minmax(0, 1fr); gap: 8px 12px; }
   .bestiary canvas { width: 64px; height: 64px; }
 }
+
+.bestiary .about .match { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.bestiary .match li { align-items: center; gap: 6px; }
+.bestiary .match .dim { color: var(--dim); }
+.bestiary .match .more { color: var(--good); font-weight: 700; }
+.bestiary .match .less { color: var(--bad); font-weight: 700; }
+.bestiary .colossus { grid-template-columns: minmax(0, 1fr); }
+.bestiary .colossus p + p { margin-top: 6px; }

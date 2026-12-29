@@ -1,4 +1,9 @@
 .end .columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .end .columns li { gap: 9px; font-size: 14px; }
 .end .records { margin-top: 12px; }
-@media (max-width: 640px) { .end .columns { grid-template-columns: 1fr; } }
+.end .columns.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.end .lines { margin: 10px 0 0; padding: 0; list-style: none; font-size: 14px; }
+.end .lines li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.end .lines li:first-child { border-top: 0; }
+.end .lines span { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .end .columns, .end .columns.two { grid-template-columns: 1fr; } }

@@ -1,6 +1,6 @@
 export type KeyAction =
   | 'start' | 'keep' | 'merge' | 'combine' | 'odds' | 'remove' | 'next' | 'act' | 'left' | 'right' | 'up' | 'down'
-  | 'turnLeft' | 'turnRight' | 'zoomIn' | 'zoomOut' | 'home' | 'book' | 'meter' | 'help' | 'pause' | 'speed' | 'mute' | 'back';
+  | 'turnLeft' | 'turnRight' | 'zoomIn' | 'zoomOut' | 'home' | 'book' | 'wish' | 'downgrade' | 'repair' | 'slate' | 'meter' | 'help' | 'pause' | 'speed' | 'mute' | 'back';
 
 /** One place for every key: the game reads `codes`, the settings page shows `label` and `text`. */
 export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: string; text: string }[] = [
@@ -18,6 +18,10 @@ export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: s
   { action: 'next', codes: ['KeyN'], label: 'N', text: 'Select the next tower' },
   { action: 'speed', codes: ['KeyF'], label: 'F', text: 'Change speed' },
   { action: 'pause', codes: ['KeyP'], label: 'P', text: 'Pause' },
+  { action: 'wish', codes: ['KeyI'], label: 'I', text: 'Wish for a gem' },
+  { action: 'downgrade', codes: ['KeyX'], label: 'X', text: 'Downgrade the selected new gem' },
+  { action: 'slate', codes: ['KeyL'], label: 'L', text: 'Lay a slate, or move the selected one' },
+  { action: 'repair', codes: ['KeyV'], label: 'V', text: 'Repair the vault' },
   { action: 'meter', codes: ['KeyT'], label: 'T', text: 'Show or hide the damage meter' },
   { action: 'book', codes: ['KeyB'], label: 'B', text: 'Recipe book' },
   { action: 'help', codes: ['KeyH', 'F1'], label: 'H', text: 'How to play' },

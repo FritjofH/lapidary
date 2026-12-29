@@ -19,7 +19,11 @@ beforeEach(() => {
   });
 });
 
-const PLAYED = JSON.stringify(autoplay(11, 'planner', 2).game.state);
+const PLAYED = JSON.stringify((() => {
+  const s = autoplay(11, 'planner', 2).game.state;
+  s.slates.push({ id: s.nextId++, x: 10, y: 25, kind: 'frost', power: 4, fresh: false, mvp: 0, kills: 0, waveDamage: 0, totalDamage: 0, cooldown: 0 });
+  return s;
+})());
 const played = (): GameState => JSON.parse(PLAYED);
 
 function playWave(g: Game) {
@@ -98,12 +102,28 @@ describe('saved game', () => {
     ['lost damage', (s) => { s.towers[0].totalDamage = null; }],
     ['too many MVP stacks', (s) => { s.towers[0].mvp = 11; }],
     ['an id that will be used again', (s) => { s.nextId = 1; }],
+    ['an unknown difficulty', (s) => { s.difficulty = 'toString'; }],
+    ['a score below zero', (s) => { s.tests = [-5]; }],
+    ['tests that are not a list', (s) => { s.tests = {}; }],
+    ['an unknown wish', (s) => { s.wish = 'X'; }],
+    ['a special tower among the scraps', (s) => { s.scraps = ['silver']; }],
+    ['half a repair', (s) => { s.repairs = 0.5; }],
+    ['an unknown slate', (s) => { s.slates[0].kind = 'silver'; }],
+    ['a slate that is too strong', (s) => { s.slates[0].power = 11; }],
+    ['a slate under a stone', (s) => { const i = s.cells.indexOf(-1); s.slates[0].x = i % SIZE; s.slates[0].y = Math.floor(i / SIZE); }],
+    ['two slates on one spot', (s) => { s.slates.push({ ...s.slates[0], id: s.nextId++ }); }],
+    ['a slate that shares an id', (s) => { s.slates[0].id = s.towers[0].id; }],
   ];
   it.each(broken)('is dropped with %s', (_, change) => {
     const s = played(), replaced = change(s);
     store.set(SAVE, JSON.stringify(replaced === undefined ? s : replaced));
     expect(loadGame()).toBeNull();
     expect(store.has(SAVE)).toBe(false);
+  });
+  it('from before difficulties and slates goes on as a Normal game', () => {
+    const { difficulty: _d, tests: _t, slates: _s, scraps: _c, wish: _w, repairs: _r, ...old } = played();
+    store.set(SAVE, JSON.stringify(old));
+    expect(loadGame()).toMatchObject({ wave: old.wave, difficulty: 'normal', tests: [], slates: [], scraps: [], wish: null, repairs: 0 });
   });
   it('is dropped when cut short, at any length', () => {
     for (let n = 0; n < PLAYED.length; n += 97) {
@@ -124,6 +144,12 @@ describe('personal records', () => {
     recordResult(finished(4, { phase: 'won', wave: 50, castle: 10, kills: 500 }));
     recordResult(finished(5, { phase: 'won', wave: 50, castle: 60, kills: 400 }));
     expect(results().map((r) => r.seed)).toEqual([5, 4, 3, 2, 1]);
+  });
+  it('ranks a win on a harder level above one with more vault HP', () => {
+    recordResult(finished(1, { phase: 'won', wave: 50, castle: 90 }));
+    recordResult(finished(2, { phase: 'won', wave: 50, castle: 5, difficulty: 'hard' }));
+    recordResult(finished(3, { wave: 40, difficulty: 'extreme' }));
+    expect(results().map((r) => [r.seed, r.difficulty])).toEqual([[2, 'hard'], [1, 'normal'], [3, 'extreme']]);
   });
   it('says when a game is the best, and gives a tie to the older one', () => {
     expect(recordResult(finished(1, {})).best).toBe(true);

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CreepKind } from '../data/waves';
 import { art } from './assets';
 import { creepGeometry } from './creepMeshes';
+import { hash } from './noise';
 import { Pool } from './pool';
 
 interface Look {
@@ -13,6 +14,8 @@ interface Look {
   length: number; stride: number;
   /** Quarter turns from the model's own direction to the one it walks in, +x. Most are built facing +z. */
   turns?: number;
+  /** Weathered like an old statue. */
+  mossy?: boolean;
   /** New colours by material name: the originals are too dark to read from above. */
   paint: Record<string, string>;
 }
@@ -25,6 +28,7 @@ const LOOKS: Record<CreepKind, Look> = {
   warded: { model: 'Frog', walk: 'Frog_Jump', death: 'Frog_Death', length: 1, stride: 0.7, paint: { Green: '#6a6ff0', Yellow: '#7df0ff', Red: '#c04ad0' } },
   flying: { model: 'Wasp', turns: 0, walk: 'Wasp_Flying', death: 'Wasp_Death', length: 1, stride: 1.6, paint: { Black: '#3a2c26', Orange: '#e06a1c', Yellow: '#ffc832', LightBlue: '#d8f4ff' } },
   boss: { model: 'Trex', walk: 'TRex_Walk', death: 'TRex_Death', length: 3.4, stride: 0.42, paint: { Green: '#7a3448', LightGreen: '#a8505a', LightYellow: '#e8b878', Black: '#1a1014', Red: '#ff5a3c' } },
+  test: { model: 'Trex', walk: 'TRex_Walk', death: 'TRex_Death', length: 4.3, stride: 0.33, mossy: true, paint: { Green: '#7d8078', LightGreen: '#9a9c90', LightYellow: '#c9c8b8', Black: '#4c4f49', Red: '#5dffb0' } },
 };
 
 const WALK_FRAMES = 16, DEATH_FRAMES = 12, WIDTH = 1024;
@@ -62,6 +66,18 @@ export function painted(mesh: THREE.Mesh, paint: Look['paint']) {
   for (let i = 0; i < count; i++) color.toArray(colors, i * 3);
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3)).setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return g.setIndex(from.index ?? [...Array(count).keys()]);
+}
+
+const MOSS = new THREE.Color('#5f7a35');
+/** Uneven grey, with moss where rain would settle. */
+function weather({ mossy }: Look, geometry: THREE.BufferGeometry, pose: Float32Array) {
+  if (!mossy) return;
+  const colors = geometry.getAttribute('color'), c = new THREE.Color(), top = new THREE.Box3().setFromArray(pose).max.y;
+  for (let i = 0; i < colors.count; i++) {
+    const [x, y, z] = pose.subarray(i * 3, i * 3 + 3), patch = Math.sin(x * 5 + z * 3) * Math.cos(z * 6 - x * 2) + (y / top) * 0.7;
+    c.fromBufferAttribute(colors, i).multiplyScalar(0.72 + 0.4 * hash(i)).lerp(MOSS, patch > 0.75 ? 0.75 : 0);
+    colors.setXYZ(i, c.r, c.g, c.b);
+  }
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -116,6 +132,7 @@ function animated(kind: CreepKind): Creature | null {
   const deathFrames = look.death ? record(look.death, DEATH_FRAMES, false) : 0;
   mixer.stopAllAction();
   fit(poses, look.length);
+  weather(look, geometry, poses[0]);
   return { geometry, material: posedMaterial(poses), walkFrames, deathFrames, stride: look.stride, bounds: bounds(poses[0]) };
 }
 

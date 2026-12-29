@@ -25,6 +25,16 @@ export const ODDS: readonly (readonly number[])[] = [
 /** Gold to go from level n to n + 1. */
 export const LEVEL_COST: readonly number[] = [40, 90, 170, 300, 480, 720, 1050];
 
+/** Waves followed by a damage test. */
+export const TESTS: readonly number[] = [15, 30, 50];
+
+/** A wish makes one gem type likelier for a round. */
+export const WISH_CHANCE = 0.3;
+export const wishCost = (wave: number) => 20 + wave * 2;
+export const DOWNGRADE_COST = 15;
+export const REPAIR_HP = 5;
+export const repairCost = (done: number) => 40 + 20 * done;
+
 export const MAX_MVP = 10;
 export const MVP_DAMAGE = 0.1;
 export const MVP_AURA = { amount: 0.25, radius: 4 };

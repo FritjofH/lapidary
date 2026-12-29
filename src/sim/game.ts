@@ -1,8 +1,12 @@
-import { CASTLE_HP, MAX_MVP, type Point } from '../data/balance';
-import { WAVES } from '../data/waves';
+import { CASTLE_HP, MAX_MVP, TESTS, type Point } from '../data/balance';
+import type { Difficulty } from '../data/difficulty';
+import type { SlateKind } from '../data/slates';
+import type { GemType } from '../data/towers';
+import { testWave, waveFor, WAVES } from '../data/waves';
 import { Combat } from './combat';
 import { findRoute, Track } from './grid';
-import { combine, keep, merge, place, removeStone, upgradeOdds, type Outcome } from './round';
+import { combine, downgrade, keep, merge, place, removeStone, repair, upgradeOdds, wish, type Outcome } from './round';
+import { laySlate, moveSlate } from './slates';
 import { newState, type GameState, type Tower } from './state';
 
 export type Command =
@@ -12,15 +16,36 @@ export type Command =
   | { type: 'combine'; id: number; recipe: number }
   | { type: 'removeStone'; x: number; y: number }
   | { type: 'upgradeOdds' }
+  | { type: 'wish'; gem: GemType }
+  | { type: 'downgrade'; id: number }
+  | { type: 'repair' }
+  | { type: 'slate'; slate: SlateKind; x: number; y: number }
+  | { type: 'moveSlate'; id: number; x: number; y: number }
   | { type: 'startWave' };
 
 /** The whole game without any graphics. Everything a player does goes through `dispatch`. */
+const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: Extract<Command, { type: K }>) => Outcome } = {
+  place: (s, c) => place(s, c.x, c.y),
+  keep: (s, c) => keep(s, c.id),
+  merge: (s, c) => merge(s, c.id, c.count),
+  combine: (s, c) => combine(s, c.id, c.recipe),
+  removeStone: (s, c) => removeStone(s, c.x, c.y),
+  upgradeOdds,
+  wish: (s, c) => wish(s, c.gem),
+  downgrade: (s, c) => downgrade(s, c.id),
+  repair,
+  slate: (s, c) => laySlate(s, c.slate, c.x, c.y),
+  moveSlate: (s, c) => moveSlate(s, c.id, c.x, c.y),
+};
+
 export class Game {
   combat: Combat | null = null;
   lastMvp: number | null = null;
   private routeCache: Point[] | null = null;
 
   constructor(seed: number, readonly state: GameState = newState(seed)) {}
+
+  static begin(seed: number, difficulty: Difficulty) { return new Game(seed, newState(seed, difficulty)); }
 
   /** Saves are only taken between waves, so there is never a fight to restore. */
   static load(state: GameState) { return new Game(state.seed, state); }
@@ -34,22 +59,17 @@ export class Game {
   }
 
   private run(c: Command): Outcome {
-    const s = this.state;
-    switch (c.type) {
-      case 'place': return place(s, c.x, c.y);
-      case 'keep': return keep(s, c.id);
-      case 'merge': return merge(s, c.id, c.count);
-      case 'combine': return combine(s, c.id, c.recipe);
-      case 'removeStone': return removeStone(s, c.x, c.y);
-      case 'upgradeOdds': return upgradeOdds(s);
-      case 'startWave': return this.startWave();
-    }
+    if (c.type === 'startWave') return this.startWave();
+    const move = MOVES[c.type] as (s: GameState, c: Command) => Outcome;
+    return move(this.state, c);
   }
 
   private startWave(): Outcome {
     if (this.state.phase !== 'ready') return 'Keep a gem before the wave starts.';
-    this.combat = new Combat(this.state, WAVES[this.state.wave - 1], new Track(this.route));
-    this.state.phase = 'wave';
+    const s = this.state;
+    this.combat = new Combat(s, waveFor(s.wave, s.difficulty), new Track(this.route));
+    s.scraps = [];
+    s.phase = 'wave';
     return null;
   }
 
@@ -60,11 +80,26 @@ export class Game {
     else if (this.combat.done) this.endWave();
   }
 
+  /** True while the colossus walks. */
+  get testing() { return this.state.phase === 'wave' && this.combat?.wave.kind === 'test'; }
+
   private endWave() {
+    if (this.testing) this.state.tests.push(Math.round(this.combat!.testScore));
+    else this.award();
+    if (!this.testing && TESTS.includes(this.state.wave)) this.combat = new Combat(this.state, testWave(this.state.wave), new Track(this.route));
+    else this.advance();
+  }
+
+  /** The tower that did most in the wave earns an MVP stack. */
+  private award() {
     const s = this.state;
     const mvp = s.towers.reduce<Tower | null>((best, t) => (t.waveDamage > (best?.waveDamage ?? 0) ? t : best), null);
     if (mvp) mvp.mvp = Math.min(MAX_MVP, mvp.mvp + 1);
     this.lastMvp = mvp?.id ?? null;
+  }
+
+  private advance() {
+    const s = this.state;
     for (const t of s.towers) t.cooldown = 0;
     s.castle = Math.min(s.castle, CASTLE_HP);
     if (s.wave === WAVES.length) { s.phase = 'won'; return; }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SIZE } from '../src/data/balance';
-import { RECIPES, TOWERS } from '../src/data/towers';
+import { SLATE_KINDS } from '../src/data/slates';
+import { GEM_TYPES, RECIPES, TOWERS } from '../src/data/towers';
 import { autoplay } from '../src/sim/autoplay';
 import { brokenRules } from '../src/sim/check';
 import { Game, type Command } from '../src/sim/game';
@@ -22,7 +23,8 @@ describe('random input', () => {
     const list: Command[] = [
       { type: 'place', ...at }, { type: 'place', ...at }, { type: 'place', ...at }, { type: 'keep', id },
       { type: 'merge', id, count: rnd() < 0.5 ? 2 : 4 }, { type: 'combine', id, recipe: int(RECIPES.length + 1) },
-      { type: 'removeStone', ...at }, { type: 'upgradeOdds' }, { type: 'startWave' },
+      { type: 'removeStone', ...at }, { type: 'upgradeOdds' }, { type: 'startWave' }, { type: 'repair' }, { type: 'downgrade', id },
+      { type: 'wish', gem: GEM_TYPES[int(8)] }, { type: 'slate', slate: SLATE_KINDS[int(6)], ...at }, { type: 'moveSlate', id: g.state.slates[0]?.id ?? id, ...at },
     ];
     return list[int(list.length)];
   }

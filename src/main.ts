@@ -9,7 +9,7 @@ import { brokenRules } from './sim/check';
 /** `?bot=planner&speed=8&seed=1&stop=20` lets the bot play through the real interface. */
 function botOptions(): BotOptions | null {
   const q = new URLSearchParams(location.search), style = q.get('bot');
-  if (style !== 'planner' && style !== 'naive') return null;
+  if (style !== 'planner' && style !== 'naive' && style !== 'expert') return null;
   return { style, speed: Number(q.get('speed') ?? 4), seed: Number(q.get('seed') ?? 1), stopAt: Number(q.get('stop') ?? 99) };
 }
 

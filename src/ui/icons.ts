@@ -1,3 +1,4 @@
+import { SLATES, type SlateKind } from '../data/slates';
 import { TOWERS, type GemType } from '../data/towers';
 import { GEM_COLORS } from '../render/palette';
 import { portrait } from '../render/portraits';
@@ -24,8 +25,8 @@ function gemSvg(type: GemType, size: number, second?: GemType) {
   return `<svg class="gem" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true">${fill}<path d="${outline}" fill="${second ? `url(#${id})` : color}" stroke="#0a100d" stroke-width="1"/><path d="${facets}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1"/></svg>`;
 }
 
-/** Markup for the icon of any gem or special tower: a picture of the real one, or a drawing without a page. */
+/** Markup for the icon of any gem, special tower or slate: a picture of the real one, or a drawing without a page. */
 export function towerIcon(kind: string, size = 32): string {
-  const picture = portrait(kind), [main, second] = TOWERS[kind].colors;
+  const picture = portrait(kind), [main, second] = Object.hasOwn(SLATES, kind) ? SLATES[kind as SlateKind].gems : TOWERS[kind].colors;
   return picture ? `<img class="gem" src="${picture}" width="${size}" height="${size}" alt="" draggable="false">` : gemSvg(main, size, second);
 }

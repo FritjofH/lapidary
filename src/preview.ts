@@ -1,17 +1,27 @@
 import type { Point } from './data/balance';
+import type { SlateKind } from './data/slates';
 import type { Game } from './sim/game';
-import { canBuild, cellIndex, findRoute } from './sim/grid';
-import { STONE } from './sim/state';
+import { cellIndex, findRoute } from './sim/grid';
+import { canPlace } from './sim/round';
+import { slateSpot } from './sim/slates';
+import { STONE, type Slate } from './sim/state';
 
 /** The cell under the mouse while placing. `route` is the new walk, when building there would change it. */
-export interface Hover { x: number; y: number; ok: boolean; route: Point[] | null }
+export interface Hover { x: number; y: number; ok: boolean; route: Point[] | null; slate?: SlateKind; power?: number }
 
 export function previewAt(game: Game, cell: Point | null, last: Hover | null): Hover | null {
   const cells = game.state.cells;
   if (!cell || cells[cellIndex(cell.x, cell.y)] !== 0) return null;
-  if (last?.x === cell.x && last.y === cell.y) return last;
-  const ok = canBuild(cells, cell.x, cell.y) === null;
+  if (last?.x === cell.x && last.y === cell.y && !last.slate) return last;
+  const ok = canPlace(game.state, cell.x, cell.y) === null;
   return { ...cell, ok, route: ok && touches(game.route, cell) ? routeWith(cells, cell) : null };
+}
+
+/** What the player is about to lay down: a new slate, or one that moves. */
+export type Laying = { kind: SlateKind; power: number; moving?: Slate };
+
+export function previewSlate({ state }: Game, cell: Point | null, { kind, power, moving }: Laying): Hover | null {
+  return cell && { ...cell, ok: slateSpot(state, cell.x, cell.y, moving) === null, route: null, slate: kind, power };
 }
 
 const touches = (route: readonly Point[], c: Point) => route.some((p) => Math.max(Math.abs(p.x - c.x), Math.abs(p.y - c.y)) <= 1);

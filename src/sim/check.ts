@@ -2,6 +2,7 @@ import { CASTLE_HP, GEMS_PER_ROUND, MAX_MVP } from '../data/balance';
 import { TOWERS } from '../data/towers';
 import type { Game } from './game';
 import { cellIndex, findRoute, isReserved } from './grid';
+import { slateSpot } from './slates';
 import { STONE } from './state';
 
 /** Everything that must hold at any moment of any game. Returns the broken rules. */
@@ -25,6 +26,8 @@ export function brokenRules(game: Game): string[] {
     rule(Number.isFinite(t.totalDamage), `tower ${t.id} has damage ${t.totalDamage}`);
   }
   rule(s.cells.filter((c) => c !== 0 && c !== STONE).length === s.towers.length, 'a cell points to a tower that is gone');
+  for (const o of s.slates) rule(slateSpot(s, o.x, o.y, o) === null, `slate ${o.id} lies in a bad place`);
+  rule(new Set([...s.towers, ...s.slates].map((t) => t.id)).size === s.towers.length + s.slates.length, 'a slate shares an id');
   for (const c of game.combat?.creeps ?? []) {
     rule(Number.isFinite(c.hp) && c.hp <= c.maxHp, `creep ${c.id} has ${c.hp} hp`);
     rule(Number.isFinite(c.x) && Number.isFinite(c.y), `creep ${c.id} is nowhere`);

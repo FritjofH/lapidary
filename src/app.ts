@@ -2,10 +2,12 @@ import { audio } from './audio';
 import { FrameWatch } from './frameWatch';
 import { Input, type Position } from './input';
 import type { KeyAction } from './keys';
-import { SIZE, TICK, type Point } from './data/balance';
+import { SIZE, TESTS, TICK, type Point } from './data/balance';
+import type { Difficulty } from './data/difficulty';
+import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
 import { WAVES } from './data/waves';
-import { previewAt, type Hover } from './preview';
+import { previewAt, previewSlate, type Hover, type Laying } from './preview';
 import { View } from './render/view';
 import { remember } from './history';
 import { clearGame, loadGame, saveGame } from './save';
@@ -16,21 +18,29 @@ import type { CombatEvent } from './sim/combat';
 import { Game, type Command } from './sim/game';
 import { cellIndex } from './sim/grid';
 import { recipesFor } from './sim/recipes';
+import { slateOffers } from './sim/slates';
 import { mergeResult } from './sim/round';
-import { STONE, type Tower } from './sim/state';
+import { STONE, type GameState, type Tower } from './sim/state';
 import { openBestiary } from './ui/bestiaryPage';
-import { h, openPage, pageIsOpen } from './ui/dom';
+import { h, pageIsOpen } from './ui/dom';
 import { openEnd } from './ui/endPage';
 import { Floaters } from './ui/floaters';
 import { openHelp } from './ui/helpPage';
+import { num } from './ui/format';
 import { Hud } from './ui/hud';
+import { openNewGame } from './ui/newGamePage';
 import { createRecipeBook } from './ui/recipeBook';
 import { discover } from './ui/recipeModel';
 import { openSettings } from './ui/settingsPage';
 import { openStats } from './ui/statsPage';
 
 const SPEEDS = [1, 2, 4];
-const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave' } as const;
+const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', slate: 'place', moveSlate: 'place' } as const;
+
+const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
+
+/** The id of the tower or slate on a cell, or what the cell holds. */
+const contentAt = (s: GameState, { x, y }: Point) => s.slates.find((o) => o.x === x && o.y === y)?.id ?? s.cells[cellIndex(x, y)];
 
 export interface BotOptions { style: BotStyle; speed: number; seed: number; stopAt: number }
 
@@ -45,6 +55,8 @@ export class App {
   private selected: number | null = null;
   private stone: Point | null = null;
   private hover: Hover | null = null;
+  /** The slate that the next click lays down. */
+  private laying: Laying | null = null;
   private readonly input: Input;
   /** The cell steered with the arrow keys; moving the mouse takes over again. */
   private cursor: Point | null = null;
@@ -63,6 +75,7 @@ export class App {
     this.hud = new Hud({
       send: (c) => this.send(c), select: (id) => this.select(id), setSpeed: () => this.nextSpeed(), togglePause: () => this.togglePause(),
       toggleBook: () => this.book.toggle(), showUsing: (kind) => this.book.showUsing(kind), menu: () => this.openMenu(),
+      lay: (laying) => this.lay(laying),
     });
     this.book = createRecipeBook({ state: () => this.game.state, onSelect: (id) => this.select(id) });
     this.input = new Input(canvas, {
@@ -108,10 +121,7 @@ export class App {
   }
 
   private newGame(hasSave: boolean) {
-    const begin = () => this.play(new Game((Math.random() * 2 ** 32) >>> 0));
-    if (!hasSave) { begin(); return; }
-    const close = openPage('Start over?', h('div', { style: 'display:grid;gap:16px' }, h('p', {}, 'Your saved game will be replaced.'),
-      h('div', { style: 'display:flex;gap:8px' }, h('button', { class: 'primary', onclick: () => { close(); begin(); } }, 'Start a new game'), h('button', { onclick: () => close() }, 'Go back'))), { width: '420px' });
+    openNewGame({ hasSave, onStart: (difficulty) => this.play(freshGame(difficulty)) });
   }
 
   private play(game: Game) {
@@ -126,7 +136,7 @@ export class App {
 
   private reset(game: Game) {
     this.game = game;
-    this.selected = this.stone = this.hover = this.cursor = null;
+    this.selected = this.stone = this.hover = this.cursor = this.laying = null;
     this.debt = 0;
     this.paused = false;
     this.view.clear();
@@ -176,8 +186,9 @@ export class App {
   }
 
   private changed() {
-    const { towers } = this.game.state;
-    if (!towers.some((t) => t.id === this.selected)) this.selected = null;
+    const { towers, slates } = this.game.state;
+    this.laying = null;
+    if (![...towers, ...slates].some((t) => t.id === this.selected)) this.selected = null;
     if (!this.bot) saveGame(this.game.state);
     this.refreshHover();
     this.book.refresh();
@@ -198,13 +209,26 @@ export class App {
     this.useCell(this.view.pick(at.x, at.y));
   }
 
+  private lay(laying: Laying | null) {
+    this.laying = laying;
+    if (laying) this.hud.toast(`Click the path to lay the ${SLATES[laying.kind].name}. Esc cancels.`);
+  }
+
+  private layAt(cell: Point, { kind, moving }: Laying) {
+    this.send(moving ? { type: 'moveSlate', id: moving.id, ...cell } : { type: 'slate', slate: kind, ...cell });
+  }
+
   /** Selects what stands on a cell, or places a gem there. */
   private useCell(cell: Point | null) {
-    const s = this.game.state, content = cell ? s.cells[cellIndex(cell.x, cell.y)] : 0;
+    if (cell && this.laying) { this.layAt(cell, this.laying); return; }
+    const content = cell ? contentAt(this.game.state, cell) : 0;
     this.select(content > 0 ? content : null);
-    if (!cell) return;
+    if (cell) this.useGround(cell, content);
+  }
+
+  private useGround(cell: Point, content: number) {
     if (content === STONE) this.stone = cell;
-    else if (content === 0 && s.phase === 'place') this.send({ type: 'place', ...cell });
+    else if (content === 0 && this.game.state.phase === 'place') this.send({ type: 'place', ...cell });
   }
 
   private readonly actions: Record<KeyAction, () => void> = {
@@ -215,6 +239,10 @@ export class App {
     combine: () => this.combineSelected(),
     start: () => this.send({ type: 'startWave' }),
     odds: () => this.send({ type: 'upgradeOdds' }),
+    wish: () => this.hud.toggleWish(),
+    downgrade: () => this.withSelected((t) => this.send({ type: 'downgrade', id: t.id })),
+    repair: () => this.send({ type: 'repair' }),
+    slate: () => this.slateKey(),
     remove: () => { if (this.stone) this.send({ type: 'removeStone', ...this.stone }); },
     next: () => this.selectNext(),
     speed: () => this.nextSpeed(), pause: () => this.togglePause(),
@@ -240,6 +268,13 @@ export class App {
     else this.hud.toast('Select a gem first.', 'bad');
   }
 
+  private slateKey() {
+    const s = this.game.state, moving = s.slates.find((o) => o.id === this.selected), offers = slateOffers(s);
+    const next = moving ?? offers[(offers.findIndex((o) => o.kind === this.laying?.kind) + 1) % offers.length];
+    if (next) this.lay({ kind: next.kind, power: next.power, moving });
+    else this.hud.toast('This round left no gems for a slate.', 'bad');
+  }
+
   /** Makes the first special tower the selection allows, or else selects a tower that can become one. */
   private combineSelected() {
     const s = this.game.state, able = s.towers.filter((t) => recipesFor(s, t.id).length > 0);
@@ -261,6 +296,7 @@ export class App {
 
   private escape() {
     if (this.book.isOpen()) this.book.toggle(false);
+    else if (this.laying) this.laying = null;
     else if (this.selected !== null || this.stone) this.select(null);
     else this.openMenu();
   }
@@ -269,7 +305,9 @@ export class App {
     const { mouse } = this.input;
     if (mouse !== this.lastMouse) this.cursor = null;
     this.lastMouse = mouse;
+    const at = this.cursor ?? (mouse ? this.view.pick(mouse.x, mouse.y) : null);
     if (this.title) this.hover = null;
+    else if (this.laying) this.hover = previewSlate(this.game, at, this.laying);
     else if (this.cursor) this.hover = previewAt(this.game, this.cursor, this.hover) ?? { ...this.cursor, ok: true, route: null };
     else this.hover = mouse ? previewAt(this.game, this.view.pick(mouse.x, mouse.y), this.hover) : null;
   }
@@ -285,7 +323,7 @@ export class App {
     if (this.title) this.view.drift(dt);
     this.view.render(this.game, { dt, alpha: running ? this.debt / TICK : 0, selected: this.selected, hover: this.hover });
     this.drainEvents();
-    if (!this.title) this.hud.update({ game: this.game, selected: this.selected, stone: this.stone, speed: this.bot?.speed ?? this.speed, paused: this.paused });
+    if (!this.title) this.hud.update({ game: this.game, selected: this.selected, stone: this.stone, laying: this.laying, speed: this.bot?.speed ?? this.speed, paused: this.paused });
   }
 
   private advance(dt: number) {
@@ -293,10 +331,15 @@ export class App {
     this.debt += dt * (this.title ? 1 : this.bot?.speed ?? this.speed);
     while (this.debt >= TICK) {
       this.debt -= TICK;
-      const before = this.game.state.phase;
-      this.game.tick();
-      if (before === 'wave' && this.game.state.phase !== 'wave') { this.debt = 0; this.waveEnded(); }
+      this.step();
     }
+  }
+
+  private step() {
+    const before = this.game.state.phase, testing = this.game.testing;
+    this.game.tick();
+    if (this.game.testing && !testing) this.testBegins();
+    if (before === 'wave' && this.game.state.phase !== 'wave') { this.debt = 0; this.waveEnded(); }
   }
 
   private letBotPlay(dt: number) {
@@ -308,6 +351,12 @@ export class App {
     if (move) this.title ? this.game.dispatch(move) : this.send(move);
   }
 
+  private testBegins() {
+    if (this.title) return;
+    audio.play('boss');
+    this.hud.toast('Damage test! Nothing can kill the colossus. Your score is the damage you deal.', 'gold');
+  }
+
   private waveEnded() {
     const s = this.game.state, over = s.phase === 'won' || s.phase === 'lost';
     if (this.title) { if (over) this.reset(autoplay(7, 'planner', 13).game); return; }
@@ -315,6 +364,7 @@ export class App {
     this.changed();
     if (over) { this.finish(); return; }
     const mvp = s.towers.find((t) => t.id === this.game.lastMvp);
+    if (TESTS.includes(s.wave - 1)) { this.hud.toast(`Damage test: ${num(s.tests.at(-1)!)} damage`, 'gold'); return; }
     this.hud.toast(`Wave ${s.wave - 1} is over.${mvp ? ` Best tower: ${TOWERS[mvp.kind].name}` : ''}`);
   }
 
@@ -324,7 +374,7 @@ export class App {
     if (this.bot) return;
     clearGame();
     remember(s);
-    openEnd(s, { onAgain: () => this.play(new Game((Math.random() * 2 ** 32) >>> 0)), onMenu: () => this.showTitle() });
+    openEnd(s, { onAgain: () => this.play(freshGame(s.difficulty)), onMenu: () => this.showTitle() });
   }
 
   private drainEvents() {

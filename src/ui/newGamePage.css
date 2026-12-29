@@ -1,0 +1,13 @@
+.new-game { display: grid; gap: 16px; }
+.new-game fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.new-game legend { padding: 0 0 8px; color: var(--dim); }
+.new-game label { position: relative; cursor: pointer; }
+.new-game input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.new-game label span { display: grid; gap: 2px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.new-game b { font: 400 20px/1.2 var(--display); }
+.new-game small { font-size: 14px; color: var(--dim); }
+.new-game label:hover span { border-color: var(--brass); }
+.new-game input:checked + span { border-color: var(--brass); box-shadow: inset 0 0 0 1px var(--brass); }
+.new-game input:checked + span b { color: var(--brass); }
+.new-game input:focus-visible + span { outline: 2px solid var(--brass); outline-offset: 2px; }
+.new-game .replaces { color: var(--bad); font-weight: 700; }

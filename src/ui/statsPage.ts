@@ -1,8 +1,10 @@
 import './endPage.css';
 import './statsPage.css';
+import { TESTS } from '../data/balance';
+import { DIFFICULTIES } from '../data/difficulty';
 import { TOWERS } from '../data/towers';
 import { KIND_INFO, WAVES, type CreepKind } from '../data/waves';
-import { history, summarize, type Ranked } from '../history';
+import { bestTests, difficultyOf, history, summarize, type Played, type Ranked } from '../history';
 import { results } from '../save';
 import { h, markup, openPage } from './dom';
 import { day, kills, num, outcome, percent, plural, short } from './format';
@@ -25,8 +27,20 @@ function ranking(title: string, list: Ranked[], row: (r: Ranked) => { name: stri
 
 const tower = (kind: string, value: string) => ({ name: TOWERS[kind].name, value, icon: markup(towerIcon(kind, 32)) });
 
+function difficulties(list: NonNullable<ReturnType<typeof summarize>>['byDifficulty']) {
+  return h('section', {}, h('h3', {}, 'By difficulty'),
+    h('ul', { class: 'lines' }, ...list.map((d) => h('li', {}, h('b', {}, DIFFICULTIES[d.difficulty].name), h('span', {}, `${num(d.wins)} won of ${num(d.games)}`)))));
+}
+
+function damageTests(games: Played[]) {
+  const best = bestTests(games);
+  return h('section', {}, h('h3', {}, 'Best damage tests'),
+    best.length === 0 && h('p', { class: 'dim' }, `The first one comes after wave ${TESTS[0]}.`),
+    h('ul', { class: 'lines' }, ...best.map((t) => h('li', {}, h('b', {}, `Wave ${t.wave}`), h('span', {}, num(t.score), h('small', {}, DIFFICULTIES[t.difficulty].name))))));
+}
+
 function totals() {
-  const s = summarize(history());
+  const games = history(), s = summarize(games);
   if (!s) return [h('p', { class: 'dim' }, 'Finish a game, and your statistics start here.')];
   return [
     h('dl', {}, stat('Games', num(s.games)), stat('Won', `${num(s.wins)} (${percent(s.wins / s.games)})`),
@@ -35,6 +49,7 @@ function totals() {
       ranking('Most damage', s.damage, (r) => tower(r.kind, short(r.amount))),
       ranking('Most made', s.made, (r) => tower(r.kind, `${num(r.amount)}×`)),
       ranking('Got past you', s.leaked, (r) => ({ name: KIND_INFO[r.kind as CreepKind].name, value: num(r.amount) }))),
+    h('div', { class: 'columns two' }, difficulties(s.byDifficulty), damageTests(games)),
   ];
 }
 
@@ -44,7 +59,7 @@ function bestGames() {
     ? h('p', { class: 'dim' }, 'No finished games yet. Your ten best will be listed here.')
     : h('ol', { class: 'records' }, ...list.map((r) => h('li', { class: r.won && 'won' },
       h('b', {}, outcome(r)),
-      h('small', {}, `${kills(r.kills)} · ${day(r.date)} · Seed `, h('span', { class: 'seed-number' }, String(r.seed)))))));
+      h('small', {}, `${DIFFICULTIES[difficultyOf(r)].name} · ${kills(r.kills)} · ${day(r.date)} · Seed `, h('span', { class: 'seed-number' }, String(r.seed)))))));
 }
 
 export function openStats(): () => void {

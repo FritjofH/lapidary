@@ -1,4 +1,7 @@
 import { CASTLE_HP, SIZE } from '../data/balance';
+import type { Difficulty } from '../data/difficulty';
+import type { SlateKind } from '../data/slates';
+import type { GemType } from '../data/towers';
 import { tallyOf, type Tally } from './tally';
 
 /** place → choose → ready → wave → place … until won or lost. */
@@ -18,6 +21,9 @@ export interface Tower {
   cooldown: number;
 }
 
+/** A trap on the path. It keeps the same counts as a tower. */
+export interface Slate extends Tower { kind: SlateKind; power: number }
+
 /** Plain data only: this is exactly what a save file holds. */
 export interface GameState {
   version: 1;
@@ -36,13 +42,23 @@ export interface GameState {
   kills: number;
   leaks: number;
   tally: Tally;
+  difficulty: Difficulty;
+  /** Scores of the damage tests so far. */
+  tests: number[];
+  slates: Slate[];
+  /** Gems of this round that turned to stone and can still become a slate. */
+  scraps: string[];
+  /** The gem type wished for this round. */
+  wish: GemType | null;
+  repairs: number;
 }
 
 export const STONE = -1;
 
-export const newState = (seed: number): GameState => ({
+export const newState = (seed: number, difficulty: Difficulty = 'normal'): GameState => ({
   version: 1, seed, rng: seed >>> 0, phase: 'place', wave: 1, castle: CASTLE_HP, gold: 0, level: 1, nextId: 1,
   cells: new Array<number>(SIZE * SIZE).fill(0), towers: [], kills: 0, leaks: 0, tally: tallyOf(),
+  difficulty, tests: [], slates: [], scraps: [], wish: null, repairs: 0,
 });
 
 /** Mulberry32, with its state kept in the save. */

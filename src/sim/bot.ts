@@ -1,13 +1,15 @@
 import { RECIPES, TOWERS, type Effect } from '../data/towers';
 import type { Command, Game } from './game';
-import { SIZE, WAYPOINTS, type Point } from '../data/balance';
+import { CASTLE_HP, REPAIR_HP, repairCost, SIZE, WAYPOINTS, type Point } from '../data/balance';
+import { slateCost } from '../data/slates';
 import { canBuild, cellIndex, inside, isReserved } from './grid';
 import { progress, recipesFor } from './recipes';
 import { isBuilding, levelCost, mergeResult } from './round';
+import { slateOffers, slateSpot } from './slates';
 import type { GameState, Tower } from './state';
 
-/** `naive` keeps the strongest gem it sees. `planner` also collects parts for recipes. */
-export type BotStyle = 'naive' | 'planner';
+/** `naive` keeps the strongest gem it sees. `planner` also collects parts for recipes. `expert` also lays slates and repairs the vault. */
+export type BotStyle = 'naive' | 'planner' | 'expert';
 
 /** Checkpoints to wall in, in order. */
 const SPIRALS = [4, 3, 2, 5, 1];
@@ -39,12 +41,15 @@ function spiral(center: Point): Point[] {
 
 const MAZE: Point[] = SPIRALS.flatMap((i) => spiralWalls(WAYPOINTS[i]));
 
-export function nextMazeCell(cells: readonly number[]): Point {
-  const planned = MAZE.find((p) => canBuild(cells, p.x, p.y) === null);
+const PLANNED = new Set(MAZE.map(key));
+
+export function nextMazeCell(cells: readonly number[], taken: readonly Point[] = []): Point {
+  const free = (p: Point) => !taken.some((o) => o.x === p.x && o.y === p.y) && canBuild(cells, p.x, p.y) === null;
+  const planned = MAZE.find(free);
   if (planned) return planned;
   for (let i = 0; i < cells.length; i++) {
     const x = i % SIZE, y = Math.floor(i / SIZE);
-    if (canBuild(cells, x, y) === null) return { x, y };
+    if (free({ x, y })) return { x, y };
   }
   throw new Error('No free cell left');
 }
@@ -69,6 +74,8 @@ const WORTH: Worth = {
   airBonus: (_, dps) => dps * 0.2,
   greed: () => 80,
   mend: () => 40,
+  spores: (e) => e.dps,
+  hold: (e) => e.time * 40,
 };
 const effectPower = (e: Effect, dps: number) => (WORTH[e.k] as (e: Effect, dps: number) => number)(e, dps);
 
@@ -101,7 +108,7 @@ function choices(s: GameState, t: Tower): { command: Command; kind: string }[] {
 }
 
 function choose(s: GameState, style: BotStyle): Command {
-  const value = (kind: string) => power(kind) + (style === 'planner' ? partValue(s, kind) : 0);
+  const value = (kind: string) => power(kind) + (style !== 'naive' ? partValue(s, kind) : 0);
   const list = s.towers.filter((t) => t.fresh).flatMap((t) => choices(s, t));
   return list.reduce((a, b) => (value(b.kind) > value(a.kind) ? b : a)).command;
 }
@@ -115,12 +122,35 @@ function upgradeKept(s: GameState): Command | null {
   return null;
 }
 
+/** Better odds pay off for the whole game, so the first levels come before any slate. */
+const SLATE_LEVEL = 5;
+
+/** Where a slate meets creatures most often: the free cell with the most of the walk close by. */
+function busiestCell({ state: s, route }: Game): Point | null {
+  const near = (p: Point) => route.filter((o) => Math.hypot(o.x - p.x, o.y - p.y) <= 1.6).length;
+  const spots = route.filter((p) => slateSpot(s, p.x, p.y) === null && !PLANNED.has(key(p)));
+  return spots.length === 0 ? null : spots.reduce((a, b) => (near(b) > near(a) ? b : a));
+}
+
+function layBest(game: Game): Command | null {
+  const s = game.state;
+  if (s.level < SLATE_LEVEL || s.gold < slateCost(s.slates.length)) return null;
+  const offer = slateOffers(s).find((o) => o.kind !== 'gale' && o.power >= s.level), cell = offer && busiestCell(game);
+  return cell ? { type: 'slate', slate: offer.kind, ...cell } : null;
+}
+
+function spendGold(game: Game): Command | null {
+  const s = game.state, worn = s.castle <= CASTLE_HP - 4 * REPAIR_HP;
+  return worn && s.gold >= repairCost(s.repairs) ? { type: 'repair' } : layBest(game);
+}
+
 /** The bot's next command, or null while a wave runs or the game is over. */
 export function nextMove(game: Game, style: BotStyle): Command | null {
   const s = game.state;
   if (!isBuilding(s)) return null;
   if (s.gold >= (levelCost(s) ?? Infinity)) return { type: 'upgradeOdds' };
-  if (s.phase === 'place') return { type: 'place', ...nextMazeCell(s.cells) };
+  if (s.phase === 'place') return { type: 'place', ...nextMazeCell(s.cells, s.slates) };
   if (s.phase === 'choose') return choose(s, style);
-  return (style === 'planner' && upgradeKept(s)) || { type: 'startWave' };
+  if (style === 'naive') return { type: 'startWave' };
+  return upgradeKept(s) ?? (style === 'expert' ? spendGold(game) : null) ?? { type: 'startWave' };
 }

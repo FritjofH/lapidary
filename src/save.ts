@@ -1,18 +1,21 @@
 import { CASTLE_HP, MAX_MVP, ODDS, SIZE } from './data/balance';
-import { TOWERS } from './data/towers';
+import { DIFFICULTIES, DIFFICULTY_ORDER, type Difficulty } from './data/difficulty';
+import { SLATES } from './data/slates';
+import { GEM_TYPES, TOWERS } from './data/towers';
 import { WAVES } from './data/waves';
 import { brokenRules } from './sim/check';
 import { Game } from './sim/game';
 import { isReserved } from './sim/grid';
 import { isBuilding } from './sim/round';
-import { STONE, type GameState } from './sim/state';
+import { newState, STONE, type GameState } from './sim/state';
 import { isTally, tallyOf } from './sim/tally';
 
 const SAVE_KEY = 'lapidary.save';
 const RESULTS_KEY = 'lapidary.results';
 const MAX_RESULTS = 10;
 
-export interface Result { wave: number; won: boolean; castle: number; kills: number; date: string; seed: number }
+/** `difficulty` is missing on results from before there was a choice. */
+export interface Result { difficulty?: Difficulty; wave: number; won: boolean; castle: number; kills: number; date: string; seed: number }
 
 type Fields = Record<string, unknown>;
 type Check = (v: unknown) => boolean;
@@ -31,6 +34,10 @@ const TOWER_SHAPE: Record<string, Check> = {
   fresh: bool, mvp: whole(0, MAX_MVP), kills: whole(0), waveDamage: positive, totalDamage: positive, cooldown: positive,
 };
 
+const SLATE_SHAPE: Record<string, Check> = { ...TOWER_SHAPE, kind: (v) => typeof v === 'string' && Object.hasOwn(SLATES, v), power: whole(2, 10) };
+const listOf = (ok: Check): Check => (v) => Array.isArray(v) && v.every(ok);
+const isDifficulty: Check = (v) => typeof v === 'string' && Object.hasOwn(DIFFICULTIES, v);
+
 const freeOrBuildable = (cell: unknown, i: number) => {
   const x = i % SIZE, y = Math.floor(i / SIZE);
   return whole(STONE)(cell) && (cell === 0 || !isReserved(x, y));
@@ -43,17 +50,21 @@ const STATE_SHAPE: Record<string, Check> = {
   cells: (v) => Array.isArray(v) && v.length === SIZE * SIZE && v.every(freeOrBuildable),
   towers: (v) => Array.isArray(v) && v.every((t) => matches(t, TOWER_SHAPE)),
   kills: whole(0), leaks: whole(0),
+  difficulty: isDifficulty, tests: listOf(whole(0)), slates: listOf((v) => matches(v, SLATE_SHAPE)), repairs: whole(0),
+  scraps: listOf((v) => typeof v === 'string' && Object.hasOwn(TOWERS, v) && TOWERS[v].gem !== undefined),
+  wish: (v) => v === null || (GEM_TYPES as readonly unknown[]).includes(v),
 };
 
 const RESULT_SHAPE: Record<string, Check> = {
   wave: whole(1, WAVES.length), won: bool, castle: whole(0), kills: whole(0), seed: finite,
+  difficulty: (v) => v === undefined || isDifficulty(v),
   date: (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)),
 };
 
 function isPlayable(v: unknown): v is GameState {
   if (!matches(v, STATE_SHAPE)) return false;
   const s = v as GameState;
-  return s.towers.every((t) => t.id < s.nextId) && brokenRules(Game.load(s)).length === 0;
+  return [...s.towers, ...s.slates].every((t) => t.id < s.nextId) && brokenRules(Game.load(s)).length === 0;
 }
 
 function write(key: string, value: unknown) {
@@ -68,20 +79,30 @@ export function clearGame(): void {
   try { localStorage.removeItem(SAVE_KEY); } catch { /* Blocked storage holds nothing to clear. */ }
 }
 
+/** Games saved by an older version lack what was added since. */
+function upgrade(v: unknown): unknown {
+  if (typeof v !== 'object' || v === null) return v;
+  const { difficulty, tests, slates, scraps, wish, repairs } = newState(0);
+  return { difficulty, tests, slates, scraps, wish, repairs, ...v };
+}
+
 export function loadGame(): GameState | null {
   try {
     const text = localStorage.getItem(SAVE_KEY);
     if (text === null) return null;
-    const state: unknown = JSON.parse(text);
+    const state = upgrade(JSON.parse(text));
+    if (!isPlayable(state)) throw new Error('Not a game');
     // Statistics are never worth losing a game for: a missing or damaged tally is rebuilt.
-    if (isPlayable(state)) return isTally(state.tally) ? state : { ...state, tally: tallyOf(state.towers) };
-  } catch { /* Not JSON, or storage is blocked. */ }
+    return isTally(state.tally) ? state : { ...state, tally: tallyOf(state.towers) };
+  } catch { /* Not a game, or storage is blocked. */ }
   clearGame();
   return null;
 }
 
+const rank = (r: Result) => DIFFICULTY_ORDER.indexOf(r.difficulty ?? 'normal');
+/** Among wins the harder game ranks first. */
 const compare = (a: Result, b: Result) =>
-  Number(b.won) - Number(a.won) || (a.won ? b.castle - a.castle : 0) || b.wave - a.wave || b.kills - a.kills;
+  Number(b.won) - Number(a.won) || (a.won ? rank(b) - rank(a) : 0) || (a.won ? b.castle - a.castle : 0) || b.wave - a.wave || b.kills - a.kills;
 
 /** Null when storage is blocked, so that nobody is told of a personal best we cannot know. */
 function readResults(): Result[] | null {
@@ -101,6 +122,7 @@ const sameGame = (a: Result, b: Result) =>
 /** Safe to call again for the same finished game: it is listed once and gets the same answer. */
 export function recordResult(state: GameState): { record: Result; best: boolean } {
   const fresh: Result = {
+    difficulty: state.difficulty,
     wave: state.wave, won: state.phase === 'won', castle: state.castle, kills: state.kills, date: new Date().toISOString(), seed: state.seed,
   };
   const old = readResults();

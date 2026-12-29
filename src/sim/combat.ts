@@ -1,8 +1,10 @@
 import { BOSS_CONTROL, MAX_MVP, MAX_SLOW, MVP_AURA, MVP_DAMAGE, TICK, type Point } from '../data/balance';
+import { attackOf, typeFactor } from '../data/armor';
+import { slateDef } from '../data/slates';
 import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } from '../data/towers';
 import type { CreepKind, Wave } from '../data/waves';
 import { AIR_TRACK, type Track } from './grid';
-import { random, type GameState, type Tower } from './state';
+import { random, type GameState, type Slate, type Tower } from './state';
 import { count } from './tally';
 
 type Of<K extends Effect['k']> = Extract<Effect, { k: K }>;
@@ -13,6 +15,7 @@ interface Timed { value: number; left: number }
 const DEBUFF_TIME = 3;
 const POISON_TIME = 5;
 const SHOT_SPEED = 14;
+const HOLD_REST = 8;
 
 export interface Creep {
   id: number;
@@ -34,6 +37,8 @@ export interface Creep {
   shred: Timed;
   poison: Timed & { by: Fighter | null };
   stun: number;
+  /** Time until a hold slate can catch it again. */
+  free: number;
   /** From auras, worked out every tick. */
   curse: Record<CurseStat, number>;
   gone: boolean;
@@ -62,7 +67,7 @@ export type CombatEvent =
   | { type: 'leak'; damage: number };
 
 /** Share of slow and stun a creep feels. */
-const control = (c: Creep) => (c.kind === 'boss' ? BOSS_CONTROL : 1);
+const control = (c: Creep) => (c.kind === 'boss' || c.kind === 'test' ? BOSS_CONTROL : 1);
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Strongest aura of each kind wins; auras of one kind do not add up. */
@@ -90,6 +95,15 @@ export function buildFighters(towers: readonly Tower[]): Fighter[] {
   });
 }
 
+const stun = (c: Creep, time: number) => { c.stun = Math.max(c.stun, time * control(c)); };
+
+function poison(c: Creep, dps: number, by: Fighter) {
+  if (strengthen(c.poison, dps, POISON_TIME)) c.poison.by = by;
+}
+
+const slateFighter = (tower: Slate): Fighter =>
+  ({ tower, def: slateDef(tower.kind, tower.power), damage: 0, boost: 1, interval: 1, range: 0, crits: [] });
+
 /** Physical damage multiplier. Armour below zero adds damage, up to double. */
 export const armorFactor = (armor: number) => (armor >= 0 ? 1 / (1 + 0.06 * armor) : 2 - Math.pow(0.94, -armor));
 
@@ -105,12 +119,17 @@ export class Combat {
   private untilSpawn = 0;
   private readonly cursers: Fighter[];
   private readonly burners: Fighter[];
+  private readonly traps: Fighter[];
+  /** Damage dealt to a colossus. */
+  testScore = 0;
 
-  constructor(private readonly state: GameState, private readonly wave: Wave, readonly ground: Track) {
+  constructor(private readonly state: GameState, readonly wave: Wave, readonly ground: Track) {
     this.fighters = buildFighters(state.towers);
-    this.cursers = this.fighters.filter((f) => find(f.def, 'curse'));
-    this.burners = this.fighters.filter((f) => find(f.def, 'burn'));
-    for (const t of state.towers) { t.waveDamage = 0; t.cooldown = 0; }
+    this.traps = state.slates.map(slateFighter);
+    const all = [...this.fighters, ...this.traps];
+    this.cursers = all.filter((f) => find(f.def, 'curse'));
+    this.burners = all.filter((f) => find(f.def, 'burn'));
+    for (const t of [...state.towers, ...state.slates]) { t.waveDamage = 0; t.cooldown = 0; }
   }
 
   get done() { return this.spawned === this.wave.count && this.creeps.length === 0; }
@@ -121,6 +140,7 @@ export class Combat {
     this.spawn();
     for (const c of this.creeps) this.move(c);
     for (const f of this.burners) this.burn(f);
+    for (const f of this.traps) this.spring(f);
     for (const f of this.fighters) this.attack(f);
     this.landShots();
     for (const c of this.creeps) this.suffer(c);
@@ -135,7 +155,7 @@ export class Combat {
     this.creeps.push({
       id: this.spawned++, kind: w.kind, hp: w.hp, maxHp: w.hp, speed: w.speed, armor: w.armor, magic: w.magic,
       bounty: w.bounty, leak: w.leak, air, dist: 0, ...(air ? AIR_TRACK : this.ground).at(0),
-      slow: { value: 0, left: 0 }, shred: { value: 0, left: 0 }, poison: { value: 0, left: 0, by: null }, stun: 0,
+      slow: { value: 0, left: 0 }, shred: { value: 0, left: 0 }, poison: { value: 0, left: 0, by: null }, stun: 0, free: 0,
       curse: { slow: 0, armor: 0, magic: 0 }, gone: false,
     });
   }
@@ -149,6 +169,7 @@ export class Combat {
     Object.assign(c, track.at(c.dist));
     if (c.dist < track.length) return;
     c.gone = true;
+    if (c.kind === 'test') return;
     this.state.castle = Math.max(0, this.state.castle - c.leak);
     this.state.leaks++;
     count(this.state.tally.leaks, c.kind);
@@ -165,6 +186,17 @@ export class Combat {
   private burn(f: Fighter) {
     const { dps, radius } = find(f.def, 'burn')!;
     for (const c of this.creeps) if (distance(f.tower, c) <= radius) this.hurtMagic(f, c, dps * TICK);
+  }
+
+  /** Slates act on whoever walks over them. */
+  private spring(f: Fighter) {
+    const spores = find(f.def, 'spores'), hold = find(f.def, 'hold');
+    if (spores) for (const c of this.walkersOver(f, spores.radius)) poison(c, spores.dps, f);
+    if (hold) for (const c of this.walkersOver(f, hold.radius)) if (c.free <= 0) { c.free = HOLD_REST; stun(c, hold.time); }
+  }
+
+  private walkersOver(f: Fighter, radius: number) {
+    return this.creeps.filter((c) => !c.air && !c.gone && distance(f.tower, c) <= radius);
   }
 
   private attack(f: Fighter) {
@@ -217,8 +249,8 @@ export class Combat {
         for (const t of e.splash ? [c, ...this.near(c, e.splash)] : [c]) strengthen(t.slow, e.pct, DEBUFF_TIME);
         break;
       case 'armor': strengthen(c.shred, e.amount, DEBUFF_TIME); break;
-      case 'poison': if (strengthen(c.poison, e.dps, POISON_TIME)) c.poison.by = f; break;
-      case 'stun': if (random(this.state) < e.chance) c.stun = Math.max(c.stun, e.time * control(c)); break;
+      case 'poison': poison(c, e.dps, f); break;
+      case 'stun': if (random(this.state) < e.chance) stun(c, e.time); break;
     }
   }
 
@@ -241,6 +273,7 @@ export class Combat {
   }
 
   private suffer(c: Creep) {
+    c.free -= TICK;
     if (c.poison.left > 0 && c.poison.by) this.hurtMagic(c.poison.by, c, c.poison.value * TICK);
     for (const t of [c.slow, c.shred, c.poison]) {
       t.left -= TICK;
@@ -249,7 +282,7 @@ export class Combat {
   }
 
   private hurtPhysical(f: Fighter, c: Creep, damage: number) {
-    this.hurt(f, c, damage * armorFactor(c.armor - c.shred.value - c.curse.armor));
+    this.hurt(f, c, damage * typeFactor(attackOf(f.def), c.kind) * armorFactor(c.armor - c.shred.value - c.curse.armor));
   }
 
   private hurtMagic(f: Fighter, c: Creep, damage: number) {
@@ -261,6 +294,8 @@ export class Combat {
     const dealt = Math.min(c.hp, amount);
     c.hp -= dealt;
     f.tower.waveDamage += dealt;
+    // A test is a measurement: it does not count towards the game's own numbers.
+    if (c.kind === 'test') { this.testScore += dealt; return; }
     f.tower.totalDamage += dealt;
     count(this.state.tally.damage, f.tower.kind, dealt);
     if (c.hp <= 1e-6) this.kill(f, c);

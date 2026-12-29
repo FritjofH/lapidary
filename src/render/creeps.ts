@@ -1,20 +1,21 @@
 import * as THREE from 'three';
-import type { CreepKind } from '../data/waves';
+import { KIND_INFO, type CreepKind } from '../data/waves';
 import type { Creep } from '../sim/combat';
 import { Herd } from './creatures';
 import { creepPosition } from './effects';
 import { Pool } from './pool';
 
-const KINDS: CreepKind[] = ['normal', 'swarm', 'fast', 'armored', 'warded', 'flying', 'boss'];
+const KINDS = Object.keys(KIND_INFO) as CreepKind[];
 const PLAIN = new THREE.Color(1, 1, 1), POISONED = new THREE.Color(0.55, 1.5, 0.6), SLOWED = new THREE.Color(0.6, 0.85, 1.7), STUNNED = new THREE.Color(1.7, 1.5, 0.6);
 const BAR_BACK = new THREE.Color('#10120f'), GOOD = new THREE.Color('#8fe05a'), BAD = new THREE.Color('#ff5a3c');
 /** Creeps alive and dying at once. */
 const MOST = 60;
 /** Seconds a creep takes to fall, and then to sink into the ground. */
 const FALL = 0.55, SINK = 0.5;
-const BAR_HEIGHT: Record<CreepKind, number> = { normal: 0.85, swarm: 0.75, fast: 1.1, armored: 0.95, warded: 0.95, flying: 1, boss: 3.4 };
+const BAR_HEIGHT: Record<CreepKind, number> = { normal: 0.85, swarm: 0.75, fast: 1.1, armored: 0.95, warded: 0.95, flying: 1, boss: 3.4, test: 3.6 };
+const SHADE: Partial<Record<CreepKind, number>> = { boss: 2.6, test: 3.2 };
 
-const tint = (c: Creep) => (c.stun > 0 ? STUNNED : c.poison.left > 0 ? POISONED : c.slow.left > 0 || c.curse.slow > 0 ? SLOWED : PLAIN);
+const tint = (c: Creep) => (c.kind === 'test' ? PLAIN : c.stun > 0 ? STUNNED : c.poison.left > 0 ? POISONED : c.slow.left > 0 || c.curse.slow > 0 ? SLOWED : PLAIN);
 
 /** A round soft shadow. Moving things use it so that the real shadows can stand still. */
 function softShade() {
@@ -60,6 +61,9 @@ export class CreepView {
     if (creeps.length === 0) this.turn.clear();
   }
 
+  /** Which way a creep faces on screen, where it turns more slowly than in the rules. */
+  heading(c: Creep) { return this.turn.get(c.id) ?? Math.atan2(-c.dy, c.dx); }
+
   private place(at: THREE.Vector3, angle: number) {
     this.dummy.position.copy(at);
     this.dummy.rotation.set(0, angle, 0);
@@ -70,7 +74,7 @@ export class CreepView {
 
   private draw(c: Creep, alpha: number, camera: THREE.Camera) {
     const at = creepPosition(c, alpha), goal = Math.atan2(-c.dy, c.dx), herd = this.herds.get(c.kind)!;
-    let angle = this.turn.get(c.id) ?? goal;
+    let angle = this.heading(c);
     angle += Math.atan2(Math.sin(goal - angle), Math.cos(goal - angle)) * 0.2;
     this.turn.set(c.id, angle);
     // The distance drives the legs: a slowed creep trudges and a stunned one stands still.
@@ -89,13 +93,13 @@ export class CreepView {
 
   private shade(kind: CreepKind, at: THREE.Vector3, size: number) {
     this.dummy.position.set(at.x, 0.05, at.z);
-    this.dummy.scale.setScalar(Math.max(0.01, size * (kind === 'boss' ? 2.6 : 1)));
+    this.dummy.scale.setScalar(Math.max(0.01, size * (SHADE[kind] ?? 1)));
     this.dummy.updateMatrix();
     this.shades.add(this.dummy.matrix);
   }
 
   private bar(c: Creep, at: THREE.Vector3, camera: THREE.Camera) {
-    if (c.hp >= c.maxHp) return;
+    if (c.hp >= c.maxHp || c.kind === 'test') return;
     const width = c.kind === 'boss' ? 2.4 : 0.8, share = Math.max(0, c.hp / c.maxHp), d = this.dummy;
     d.quaternion.copy(camera.quaternion);
     d.position.copy(at);
