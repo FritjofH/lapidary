@@ -7,11 +7,11 @@ import { medalFor, MEDALS, SIZE, TESTS, TICK, type Point } from './data/balance'
 import type { Difficulty } from './data/difficulty';
 import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
-import { WAVES, type CreepKind } from './data/waves';
+import { waveFor, type CreepKind } from './data/waves';
 import { previewAt, previewSlate, type Hover, type Laying } from './preview';
 import { View } from './render/view';
 import { remember } from './history';
-import { clearGame, loadGame, saveGame } from './save';
+import { clearGame, loadGame, saveGame, recordEndless } from './save';
 import { changeSettings, onSettings, settings } from './settings';
 import { autoplay } from './sim/autoplay';
 import { nextMove, type BotStyle } from './sim/bot';
@@ -36,7 +36,7 @@ import { openSettings } from './ui/settingsPage';
 import { openStats } from './ui/statsPage';
 
 const SPEEDS = [1, 2, 4];
-const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', slate: 'place', moveSlate: 'place' } as const;
+const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', endless: 'wave', slate: 'place', moveSlate: 'place' } as const;
 
 const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
 
@@ -178,7 +178,7 @@ export class App {
   }
 
   private announce(c: Command) {
-    const horn = c.type === 'startWave' && BIG.includes(WAVES[this.game.state.wave - 1].kind);
+    const horn = c.type === 'startWave' && BIG.includes(this.wave().kind);
     audio.play(horn ? 'boss' : COMMAND_SOUND[c.type]);
     if (c.type === 'startWave') audio.setMood('fight');
     if (c.type === 'combine') this.celebrate(RECIPES[c.recipe].out);
@@ -371,9 +371,10 @@ export class App {
     if (this.title) { if (over) this.reset(autoplay(7, 'planner', 13).game); return; }
     audio.setMood('build');
     this.changed();
+    if (s.endless) { remember(s); recordEndless(s); }
     if (over) { this.finish(); return; }
     const mvp = s.towers.find((t) => t.id === this.game.lastMvp);
-    if (TESTS.includes(s.wave - 1)) { this.hud.toast(testLine(s), 'gold'); return; }
+    if (!s.endless && TESTS.includes(s.wave - 1)) { this.hud.toast(testLine(s), 'gold'); return; }
     this.hud.toast(`Wave ${s.wave - 1} is over.${mvp ? ` Best tower: ${TOWERS[mvp.kind].name}` : ''}`);
   }
 
@@ -383,7 +384,12 @@ export class App {
     if (this.bot) return;
     clearGame();
     remember(s);
-    openEnd(s, { onAgain: () => this.play(freshGame(s.difficulty)), onMenu: () => this.showTitle() });
+    openEnd(s, { onAgain: () => this.play(freshGame(s.difficulty)), onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
+  }
+
+  private goEndless() {
+    this.send({ type: 'endless' });
+    this.hud.toast('Endless mode: every wave is tougher than the last.', 'gold');
   }
 
   private drainEvents() {
@@ -393,13 +399,18 @@ export class App {
     events.length = 0;
   }
 
+  private wave() {
+    const { wave, difficulty } = this.game.state;
+    return waveFor(wave, difficulty);
+  }
+
   private announceCoat({ coat }: Creep) {
     this.hud.toast(`The Vaultbreaker breaks free! It now wears ${ARMOR_NAMES[coat]}, weak to ${ATTACK_NAMES[matchOf(coat)!.weakest].toLowerCase()}.`, 'bad');
   }
 
   private react(e: CombatEvent) {
     if (e.type === 'shed') this.announceCoat(e.creep);
-    if (e.type === 'hit') audio.hit(e.kind, e.damage / WAVES[this.game.state.wave - 1].hp, e.crit);
+    if (e.type === 'hit') audio.hit(e.kind, e.damage / this.wave().hp, e.crit);
     else if (e.type === 'death') audio.play(BIG.includes(e.creep.kind) ? 'fall' : 'death');
     else if (e.type !== 'shot') audio.play(e.type);
     if (settings.damageNumbers) this.floaters.show(e, this.view);

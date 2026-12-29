@@ -4,7 +4,7 @@ import { TESTS } from '../data/balance';
 import { DIFFICULTIES } from '../data/difficulty';
 import { TOWERS } from '../data/towers';
 import { KIND_INFO, type CreepKind } from '../data/waves';
-import { bestTests, difficultyOf, history, summarize, type Played, type Ranked } from '../history';
+import { bestEndless, bestTests, difficultyOf, history, summarize, type Played, type Ranked } from '../history';
 import { results } from '../save';
 import { h, markup, openPage } from './dom';
 import { day, kills, num, outcome, percent, plural, short } from './format';
@@ -41,11 +41,11 @@ function damageTests(games: Played[]) {
 }
 
 function totals() {
-  const games = history(), s = summarize(games);
+  const games = history(), s = summarize(games), run = bestEndless(games);
   if (!s) return [h('p', { class: 'dim' }, 'Finish a game, and your statistics start here.')];
   return [
     h('dl', {}, stat('Games', num(s.games)), stat('Won', `${num(s.wins)} (${percent(s.wins / s.games)})`),
-      stat('Average wave', s.averageWave.toFixed(1)), stat('Kills', num(s.kills))),
+      stat('Average wave', s.averageWave.toFixed(1)), stat('Kills', num(s.kills)), run && stat('Longest endless', `Wave ${run.wave}, ${DIFFICULTIES[run.difficulty].name}`)),
     h('div', { class: 'columns' },
       ranking('Most damage', s.damage, (r) => tower(r.kind, short(r.amount))),
       ranking('Most made', s.made, (r) => tower(r.kind, `${num(r.amount)}×`)),

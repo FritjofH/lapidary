@@ -7,8 +7,8 @@ import { isTally, type Tally } from './sim/tally';
 
 const KEY = 'lapidary.history', MAX_GAMES = 300;
 
-/** `difficulty` and `tests` are missing on games from before they existed. */
-export interface Played { date: string; seed: number; won: boolean; wave: number; castle: number; kills: number; leaks: number; tally: Tally; difficulty?: Difficulty; tests?: number[] }
+/** `difficulty` and `tests` are missing on games from before they existed. `endless` is the wave reached after the win. */
+export interface Played { date: string; seed: number; won: boolean; wave: number; castle: number; kills: number; leaks: number; tally: Tally; difficulty?: Difficulty; tests?: number[]; endless?: number }
 
 const count = (v: unknown) => Number.isFinite(v) && (v as number) >= 0;
 
@@ -20,7 +20,7 @@ function isPlayed(v: unknown): v is Played {
   if (typeof v !== 'object' || v === null) return false;
   const g = v as Played;
   const numbers = [g.wave, g.castle, g.kills, g.leaks].every(count) && Number.isFinite(g.seed);
-  return [numbers, typeof g.won === 'boolean', !Number.isNaN(Date.parse(g.date)), isTally(g.tally), isLevel(g.difficulty), isScores(g.tests)].every(Boolean);
+  return [numbers, typeof g.won === 'boolean', !Number.isNaN(Date.parse(g.date)), isTally(g.tally), isLevel(g.difficulty), isScores(g.tests), g.endless === undefined || count(g.endless)].every(Boolean);
 }
 
 /** Every finished game on this device, oldest first. */
@@ -34,18 +34,32 @@ export function history(): Played[] {
 type Finished = Pick<Played, 'seed' | 'wave' | 'kills'>;
 const sameGame = (a: Finished, b: Finished) => a.seed === b.seed && a.wave === b.wave && a.kills === b.kills;
 
-/** Safe to call again for the same finished game: it is counted once. */
+function store(list: Played[]) {
+  try { localStorage.setItem(KEY, JSON.stringify(list.slice(-MAX_GAMES))); } catch { /* Blocked or full: this game is not counted. */ }
+}
+
+/** Safe to call again for the same finished game: it is counted once. An endless game adds to the win it began with. */
 export function remember(s: GameState): void {
   const damage = Object.fromEntries(Object.entries(s.tally.damage).map(([kind, n]) => [kind, Math.round(n)]));
   const game: Played = {
     date: new Date().toISOString(), seed: s.seed, won: s.phase === 'won', wave: Math.min(s.wave, WAVES.length),
     castle: s.castle, kills: s.kills, leaks: s.leaks, tally: { ...s.tally, damage }, difficulty: s.difficulty, tests: s.tests,
   };
-  const list = history(), last = list.at(-1);
-  if (last && sameGame(last, game)) return;
-  try {
-    localStorage.setItem(KEY, JSON.stringify([...list, game].slice(-MAX_GAMES)));
-  } catch { /* Blocked or full: this game is not counted. */ }
+  const list = history();
+  if (s.endless) store(goneOn(list, game, s.wave));
+  else if (!list.some((g) => sameGame(g, game))) store([...list, game]);
+}
+
+/** The games with the win behind an endless game brought up to date. */
+const goneOn = (list: Played[], { seed, kills, leaks, tally }: Played, endless: number) =>
+  list.map((g) => (g.won && g.seed === seed ? { ...g, kills, leaks, tally, endless } : g));
+
+export interface EndlessRun { wave: number; difficulty: Difficulty }
+
+/** The longest endless game, leaving out the one with `seed`. */
+export function bestEndless(games: Played[], seed?: number): EndlessRun | null {
+  const runs = games.flatMap((g) => (g.endless && g.seed !== seed ? [{ wave: g.endless, difficulty: difficultyOf(g) }] : []));
+  return runs.reduce<EndlessRun | null>((best, r) => (r.wave > (best?.wave ?? 0) ? r : best), null);
 }
 
 export const difficultyOf = (g: { difficulty?: Difficulty }): Difficulty => g.difficulty ?? 'normal';

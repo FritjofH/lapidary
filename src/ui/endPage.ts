@@ -3,7 +3,7 @@ import { CASTLE_HP, MAX_MVP } from '../data/balance';
 import { DIFFICULTIES } from '../data/difficulty';
 import { TOWERS } from '../data/towers';
 import { KIND_INFO, WAVES } from '../data/waves';
-import { testResults } from '../history';
+import { bestEndless, history, testResults } from '../history';
 import { recordResult, results } from '../save';
 import type { GameState, Tower } from '../sim/state';
 import { h, markup, openPage } from './dom';
@@ -36,6 +36,14 @@ function bestTowers(s: GameState) {
     top.length > 0 && h('ol', { class: 'towers' }, ...top.map((t) => towerRow(t, total))));
 }
 
+/** An endless game is measured against the longest one before it. */
+function endlessSummary(s: GameState) {
+  const held = s.wave - 1, past = held - WAVES.length, before = bestEndless(history(), s.seed);
+  return h('div', { class: 'summary', tabindex: -1 },
+    h('p', { class: 'lead' }, past === 0 ? 'You won, and fell in the first endless wave.' : `You held ${held} waves, ${past} of them after ${KIND_INFO.final.name}.`),
+    s.wave > (before?.wave ?? 0) ? h('p', { class: 'best' }, 'Your longest endless game yet') : h('p', { class: 'dim' }, `Your longest: wave ${before!.wave}`));
+}
+
 function verdict(s: GameState) {
   if (s.phase === 'won') return `${KIND_INFO.final.name} has fallen. You held all ${WAVES.length} waves.`;
   return s.wave === WAVES.length ? `${KIND_INFO.final.name} reached the vault, one fight short of victory.` : `Wave ${s.wave} of ${WAVES.length} broke through.`;
@@ -54,18 +62,29 @@ function damageTests(s: GameState) {
       h('li', {}, h('b', {}, `Wave ${wave}`), medalBadge(wave, score), best && h('span', { class: 'best' }, 'New best'), h('span', { class: 'score' }, num(score))))));
 }
 
-export function openEnd(state: GameState, actions: { onAgain: () => void; onMenu: () => void }): () => void {
+interface EndActions { onAgain: () => void; onMenu: () => void; onEndless: () => void }
+
+function choices({ phase, endless }: GameState, actions: EndActions, press: (run: () => void) => void) {
+  const won = phase === 'won';
+  const button = (label: string, run: () => void, primary = false) => h('button', { class: primary && 'primary', onclick: () => press(run) }, label);
+  return h('div', {},
+    h('div', { class: 'actions' },
+      won && button('Keep going', actions.onEndless, true),
+      button(won || endless ? 'Play again' : 'Try again', actions.onAgain, !won), button('Main menu', actions.onMenu)),
+    won && h('p', { class: 'dim' }, 'Your win is safe. Keep going in endless mode, where every wave is tougher, and see how far this maze gets.'));
+}
+
+export function openEnd(state: GameState, actions: EndActions): () => void {
   const won = state.phase === 'won';
   let next = actions.onMenu;
-  const top = summary(state);
+  const top = state.endless ? endlessSummary(state) : summary(state);
+  const press = (run: () => void) => { next = run; close(); };
   const content = h('div', { class: `end ${won ? 'won' : 'lost'}` },
     top,
     h('dl', {},
-      stat('Wave reached', `${state.wave} of ${WAVES.length}`), stat('Kills', num(state.kills)),
+      stat('Wave reached', state.endless ? String(state.wave) : `${state.wave} of ${WAVES.length}`), stat('Kills', num(state.kills)),
       stat('Leaks', num(state.leaks)), stat('Vault left', `${num(state.castle)} of ${CASTLE_HP}`)),
-    h('div', { class: 'actions' },
-      h('button', { class: 'primary', onclick: () => { next = actions.onAgain; close(); } }, won ? 'Play again' : 'Try again'),
-      h('button', { onclick: () => close() }, 'Main menu')),
+    choices(state, actions, press),
     bestTowers(state),
     state.tests.length > 0 && damageTests(state),
     h('p', { class: 'dim seed' }, `${DIFFICULTIES[state.difficulty].name} · Seed `, h('span', {}, String(state.seed))));

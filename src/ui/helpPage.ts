@@ -6,7 +6,7 @@ import {
 import { DIFFICULTIES, DIFFICULTY_ORDER } from '../data/difficulty';
 import { isRare, SLATE_GAP, SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
 import { GEM_NAMES, GEM_TYPES, QUALITY_NAMES, RECIPES, TOWERS, type GemType } from '../data/towers';
-import { GILDED, KIND_INFO, WAVES, type CreepKind } from '../data/waves';
+import { GILDED, FINAL_EVERY, KIND_INFO, WAVES, type CreepKind } from '../data/waves';
 import { GEM_COLORS } from '../render/palette';
 import { cellIndex, findRoute, pathLength } from '../sim/grid';
 import { STONE } from '../sim/state';
@@ -229,9 +229,14 @@ function gems() {
       icon(`${t}${best}`, 40), h('div', {}, h('h4', {}, GEM_NAMES[t]), p(ROLES[t]), stats(`${t}1`), stats(`${t}${best}`))))));
 }
 
+function endless() {
+  return section('Endless mode',
+    p(`After a win you can keep going with the same maze. Every wave is tougher than the last, and ${KIND_INFO.final.name} is back in wave ${FINAL_EVERY * Math.ceil((WAVES.length + 1) / FINAL_EVERY)} and every ${FINAL_EVERY} waves after that. The win stays yours, and Statistics keeps your longest run.`));
+}
+
 export function openHelp(): () => void {
   // Focusable, so that the keyboard can scroll it.
   const page = h('div', { class: 'help', role: 'region', 'aria-label': 'Rules', tabindex: 0 },
-    goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), mvp(), special(), armourTypes(), damageTests(), gems());
+    goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), mvp(), special(), armourTypes(), damageTests(), endless(), gems());
   return openPage('How to play', page, { width: '800px' });
 }

@@ -19,11 +19,20 @@ export type Command =
   | { type: 'wish'; target: GemType | SlateKind }
   | { type: 'downgrade'; id: number }
   | { type: 'repair' }
+  | { type: 'endless' }
   | { type: 'slate'; slate: SlateKind; x: number; y: number }
   | { type: 'moveSlate'; id: number; x: number; y: number }
   | { type: 'startWave' };
 
 /** The whole game without any graphics. Everything a player does goes through `dispatch`. */
+function goEndless(s: GameState): Outcome {
+  if (s.phase !== 'won') return 'Win the game first.';
+  s.endless = true;
+  s.wave++;
+  s.phase = 'place';
+  return null;
+}
+
 const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: Extract<Command, { type: K }>) => Outcome } = {
   place: (s, c) => place(s, c.x, c.y),
   keep: (s, c) => keep(s, c.id),
@@ -34,6 +43,7 @@ const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: E
   wish: (s, c) => wish(s, c.target),
   downgrade: (s, c) => downgrade(s, c.id),
   repair,
+  endless: goEndless,
   slate: (s, c) => laySlate(s, c.slate, c.x, c.y),
   moveSlate: (s, c) => moveSlate(s, c.id, c.x, c.y),
 };
@@ -86,7 +96,7 @@ export class Game {
   private endWave() {
     if (this.testing) this.scoreTest(Math.round(this.combat!.testScore));
     else this.award();
-    if (!this.testing && TESTS.includes(this.state.wave)) this.combat = new Combat(this.state, testWave(this.state.wave), new Track(this.route));
+    if (!this.testing && !this.state.endless && TESTS.includes(this.state.wave)) this.combat = new Combat(this.state, testWave(this.state.wave), new Track(this.route));
     else this.advance();
   }
 

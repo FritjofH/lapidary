@@ -15,7 +15,8 @@ const RESULTS_KEY = 'lapidary.results';
 const MAX_RESULTS = 10;
 
 /** `difficulty` is missing on results from before there was a choice. */
-export interface Result { difficulty?: Difficulty; wave: number; won: boolean; castle: number; kills: number; date: string; seed: number }
+/** `endless` is the wave reached after the win. */
+export interface Result { endless?: number; difficulty?: Difficulty; wave: number; won: boolean; castle: number; kills: number; date: string; seed: number }
 
 type Fields = Record<string, unknown>;
 type Check = (v: unknown) => boolean;
@@ -46,10 +47,13 @@ const freeOrBuildable = (cell: unknown, i: number) => {
   return whole(STONE)(cell) && (cell === 0 || !isReserved(x, y));
 };
 
+/** Far beyond what any vault can hold in endless mode. */
+const MOST_WAVES = 999;
+
 const STATE_SHAPE: Record<string, Check> = {
   version: (v) => v === 1, seed: finite, rng: whole(0, 0xffffffff),
   phase: (v) => v === 'place' || v === 'choose' || v === 'ready',
-  wave: whole(1, WAVES.length), castle: whole(1, CASTLE_HP), gold: positive, level: whole(1, ODDS.length), nextId: whole(1),
+  wave: whole(1, MOST_WAVES), endless: bool, castle: whole(1, CASTLE_HP), gold: positive, level: whole(1, ODDS.length), nextId: whole(1),
   cells: (v) => Array.isArray(v) && v.length === SIZE * SIZE && v.every(freeOrBuildable),
   towers: (v) => Array.isArray(v) && v.every((t) => matches(t, TOWER_SHAPE)),
   kills: whole(0), leaks: whole(0),
@@ -60,13 +64,14 @@ const STATE_SHAPE: Record<string, Check> = {
 
 const RESULT_SHAPE: Record<string, Check> = {
   wave: whole(1, WAVES.length), won: bool, castle: whole(0), kills: whole(0), seed: finite,
-  difficulty: (v) => v === undefined || isDifficulty(v),
+  difficulty: (v) => v === undefined || isDifficulty(v), endless: (v) => v === undefined || whole(1, MOST_WAVES)(v),
   date: (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)),
 };
 
 function isPlayable(v: unknown): v is GameState {
   if (!matches(v, STATE_SHAPE)) return false;
   const s = v as GameState;
+  if (s.endless !== s.wave > WAVES.length) return false;
   return [...s.towers, ...s.slates].every((t) => t.id < s.nextId) && brokenRules(Game.load(s)).length === 0;
 }
 
@@ -85,8 +90,8 @@ export function clearGame(): void {
 /** Games saved by an older version lack what was added since. */
 function upgrade(v: unknown): unknown {
   if (typeof v !== 'object' || v === null) return v;
-  const { difficulty, tests, slates, scraps, wish, repairs } = newState(0);
-  const saved = { difficulty, tests, slates, scraps, wish, repairs, ...v };
+  const { difficulty, tests, slates, scraps, wish, repairs, endless } = newState(0);
+  const saved = { difficulty, tests, slates, scraps, wish, repairs, endless, ...v };
   // A wish was once just a gem type.
   return typeof saved.wish === 'string' ? { ...saved, wish: { target: saved.wish, strength: 1 } } : saved;
 }
@@ -107,7 +112,7 @@ export function loadGame(): GameState | null {
 const rank = (r: Result) => DIFFICULTY_ORDER.indexOf(r.difficulty ?? 'normal');
 /** Among wins the harder game ranks first. */
 const compare = (a: Result, b: Result) =>
-  Number(b.won) - Number(a.won) || (a.won ? rank(b) - rank(a) : 0) || (a.won ? b.castle - a.castle : 0) || b.wave - a.wave || b.kills - a.kills;
+  Number(b.won) - Number(a.won) || (a.won ? rank(b) - rank(a) : 0) || ((b.endless ?? 0) - (a.endless ?? 0)) || (a.won ? b.castle - a.castle : 0) || b.wave - a.wave || b.kills - a.kills;
 
 /** Null when storage is blocked, so that nobody is told of a personal best we cannot know. */
 function readResults(): Result[] | null {
@@ -123,6 +128,14 @@ export const results = (): Result[] => readResults() ?? [];
 
 const sameGame = (a: Result, b: Result) =>
   a.seed === b.seed && a.wave === b.wave && a.won === b.won && a.castle === b.castle && a.kills === b.kills;
+
+/** Adds how far an endless game got to the win it began with. That win stays as it was. */
+export function recordEndless({ seed, wave, kills }: GameState): void {
+  const list = readResults(), win = list?.find((r) => r.won && r.seed === seed);
+  if (!list || !win) return;
+  Object.assign(win, { endless: wave, kills });
+  write(RESULTS_KEY, list.sort(compare));
+}
 
 /** Safe to call again for the same finished game: it is listed once and gets the same answer. */
 export function recordResult(state: GameState): { record: Result; best: boolean } {

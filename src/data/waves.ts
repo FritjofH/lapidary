@@ -41,8 +41,13 @@ const CYCLE: WildKind[] = ['normal', 'swarm', 'fast', 'flying', 'armored', 'norm
 
 /** Every seventh wave is gilded: more health, a coat of gold, and a bounty to match. */
 export const GILDED = { every: 7, hp: 1.4, bounty: 3 };
-export const isGilded = (n: number) => n <= LAST_CYCLE && n % GILDED.every === 0;
-const LAST_CYCLE = 50;
+export const isGilded = (n: number) => n % GILDED.every === 0 && !isFinal(n);
+const LAST_CYCLE = 50, WAVE_COUNT = LAST_CYCLE + 1;
+/** Health grows by this much per wave in endless mode, where the towers have little left to gain. */
+const ENDLESS_GROWTH = 1.12;
+/** The last boss returns this often in endless mode. */
+export const FINAL_EVERY = 25;
+const isFinal = (n: number) => n === WAVE_COUNT || (n > LAST_CYCLE && n % FINAL_EVERY === 0);
 
 const SHAPE: Record<WildKind, { count: number; hp: number; speed: number; armor: number; magic: number; leak: number; gap: number }> = {
   normal: { count: 10, hp: 1, speed: 2.3, armor: 1, magic: 0.1, leak: 2, gap: 0.9 },
@@ -64,6 +69,7 @@ const HP_ANCHORS: [wave: number, hp: number][] = [
 ];
 
 function baseHp(n: number): number {
+  if (n > WAVE_COUNT) return baseHp(WAVE_COUNT) * ENDLESS_GROWTH ** (n - WAVE_COUNT);
   const i = Math.max(1, HP_ANCHORS.findIndex(([w]) => w >= n));
   const [w0, h0] = HP_ANCHORS[i - 1], [w1, h1] = HP_ANCHORS[i];
   return h0 * Math.pow(h1 / h0, (n - w0) / (w1 - w0));
@@ -72,7 +78,7 @@ function baseHp(n: number): number {
 type WildWave = Wave & { kind: WildKind };
 
 function makeWave(n: number): WildWave {
-  const kind = n > LAST_CYCLE ? 'final' : CYCLE[(n - 1) % 10], gilded = isGilded(n);
+  const kind = isFinal(n) ? 'final' : CYCLE[(n - 1) % 10], gilded = isGilded(n);
   const s = SHAPE[kind];
   const purse = (10 + n * 2.5) * (gilded ? GILDED.bounty : 1);
   return {
@@ -83,11 +89,11 @@ function makeWave(n: number): WildWave {
   };
 }
 
-export const WAVES: WildWave[] = Array.from({ length: LAST_CYCLE + 1 }, (_, i) => makeWave(i + 1));
+export const WAVES: WildWave[] = Array.from({ length: WAVE_COUNT }, (_, i) => makeWave(i + 1));
 
-/** A wave as a difficulty makes it. */
+/** A wave as a difficulty makes it. Past the last one come the waves of endless mode. */
 export function waveFor(n: number, difficulty: Difficulty): Wave {
-  const w = WAVES[n - 1], d = DIFFICULTIES[difficulty], hasty = n >= HASTE_FROM && w.kind !== 'flying';
+  const w = WAVES[n - 1] ?? makeWave(n), d = DIFFICULTIES[difficulty], hasty = n >= HASTE_FROM && w.kind !== 'flying';
   return { ...w, hp: Math.round(w.hp * d.hp), armor: w.armor + d.armor, speed: w.speed * (hasty ? d.haste : 1) };
 }
 
