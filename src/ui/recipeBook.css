@@ -19,6 +19,9 @@
 .book .recipe.ready { background: #e0b25c1f; box-shadow: inset 4px 0 var(--brass); }
 .book .recipe.ready small { color: var(--brass); font-weight: 700; }
 .book .recipe.secret { padding-bottom: 4px; }
+.book .top { display: flex; align-items: center; gap: 8px; }
+.book .mark { flex: none; min-height: 34px; padding: 3px 10px; font-size: 13px; }
+.book .mark[aria-pressed='true'] { border-color: var(--plan); color: var(--plan); }
 .book .head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 4px 0; border: 0; background: none; box-shadow: none; text-align: left; }
 .book .head svg, .book .part svg { flex: none; }
 .book .head .name { flex: 1; font: 400 18px/1.2 var(--display); }
@@ -47,5 +50,5 @@
   .book { left: 0; right: 0; bottom: 0; top: auto; width: 100%; height: min(52dvh, calc(100dvh - var(--hud-top, 64px))); border-radius: 12px 12px 0 0; border-width: 1px 0 0; }
 }
 @media (pointer: coarse) {
-  .book .part, .book .links button, .book .filters button, .book .using button { min-height: 40px; }
+  .book .part, .book .mark, .book .links button, .book .filters button, .book .using button { min-height: 40px; }
 }

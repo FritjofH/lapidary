@@ -55,6 +55,50 @@ export const isHidden = (kind: string) => !!TOWERS[kind]?.secret && !isFound(kin
 export const recipeName = (kind: string) => (isHidden(kind) ? 'Secret tower' : TOWERS[kind].name);
 export const secretHint = (kind: string) => SECRET_HINTS[kind] ?? 'Nobody has made this one yet.';
 
+const MARK_KEY = 'lapidary.marked';
+let marked: number | null | undefined;
+
+/** The recipe a player is working towards, or null. */
+export function markedRecipe(): number | null {
+  if (marked === undefined) {
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(MARK_KEY); } catch { /* Blocked: nothing is marked. */ }
+    marked = RECIPES.findIndex((r) => r.out === stored && !isHidden(r.out));
+    if (marked < 0) marked = null;
+  }
+  return marked;
+}
+
+export function markRecipe(recipe: number | null): void {
+  marked = recipe;
+  try {
+    if (recipe === null) localStorage.removeItem(MARK_KEY);
+    else localStorage.setItem(MARK_KEY, RECIPES[recipe].out);
+  } catch { /* It stays marked until the page closes. */ }
+}
+
+/** The recipe itself, and those of its special parts that are still missing. */
+function leadingTo(s: GameState, recipe: number): RankedRecipe[] {
+  const main = kept(s, recipe);
+  const deeper = main.parts.filter((p) => p.towerId === null).flatMap((p) => RECIPES.flatMap((r, i) => (r.out === p.kind && !isHidden(p.kind) ? leadingTo(s, i) : [])));
+  return [main, ...deeper];
+}
+
+/** What the marked recipe still needs, and which tower each of those goes into. */
+export function partsToFind(s: GameState): Map<string, string> {
+  const recipe = markedRecipe(), needed = new Map<string, string>();
+  if (recipe !== null) for (const { out, parts } of leadingTo(s, recipe)) for (const p of parts) if (p.towerId === null && !needed.has(p.kind)) needed.set(p.kind, out);
+  return needed;
+}
+
+/** The towers that matter to the marked recipe: kept ones that it will use, and new gems that it still needs. */
+export function plannedTowers(s: GameState): Set<number> {
+  const recipe = markedRecipe();
+  if (recipe === null) return new Set();
+  const needed = partsToFind(s), used = leadingTo(s, recipe).flatMap((r) => r.parts.flatMap((p) => p.towerId ?? []));
+  return new Set([...used, ...s.towers.filter((t) => t.fresh && needed.has(t.kind)).map((t) => t.id)]);
+}
+
 /** Recipes that need this tower as a part. Undiscovered secrets are left out. */
 export const recipesUsing = (kind: string): number[] =>
   RECIPES.flatMap((r, i) => (r.in.includes(kind) && !isHidden(r.out) ? [i] : []));
@@ -69,18 +113,24 @@ export function wanted(s: GameState, kind: string): string | null {
   return helped.missing === 1 ? `Last part for ${name}` : `Helps ${name} (${helped.missing - 1} more after this)`;
 }
 
-function rank(state: GameState, recipe: number): RankedRecipe {
-  const { out } = RECIPES[recipe];
-  if (isHidden(out)) return { recipe, out, hidden: true, parts: [], missing: null, fresh: false };
-  const kept = progress(state, recipe, false), now = progress(state, recipe, true);
-  const fresh = now.missing < kept.missing, best = fresh ? now : kept;
-  const pool = poolOf(state, fresh);
+/** How far one pool gets, with the tower for each part. */
+function filled(state: GameState, recipe: number, fresh: boolean): RankedRecipe {
+  const { have, missing } = progress(state, recipe, fresh), pool = poolOf(state, fresh);
   const parts = RECIPES[recipe].in.map((kind, i) => {
-    if (!best.have[i]) return { kind, towerId: null };
+    if (!have[i]) return { kind, towerId: null };
     const [tower] = pool.splice(pool.findIndex((t) => t.kind === kind), 1);
     return { kind, towerId: tower.id };
   });
-  return { recipe, out, hidden: false, parts, missing: best.missing, fresh };
+  return { recipe, out: RECIPES[recipe].out, hidden: false, parts, missing, fresh };
+}
+const kept = (state: GameState, recipe: number) => filled(state, recipe, false);
+
+/** The recipe as the pool that gets furthest fills it. */
+export function rank(state: GameState, recipe: number): RankedRecipe {
+  const { out } = RECIPES[recipe];
+  if (isHidden(out)) return { recipe, out, hidden: true, parts: [], missing: null, fresh: false };
+  const old = kept(state, recipe), now = filled(state, recipe, true);
+  return now.missing! < old.missing! ? now : old;
 }
 
 const FILTERS: Record<RecipeFilter, (r: RankedRecipe) => boolean> = {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TESTS } from '../src/data/balance';
 import { DIFFICULTY_ORDER } from '../src/data/difficulty';
 import { waveFor, WAVES } from '../src/data/waves';
+import { newState } from '../src/sim/state';
 import { comingUp, facts, waveName } from '../src/ui/waveInfo';
 
 const value = (n: number, name: string, difficulty: 'normal' | 'extreme' = 'normal') => facts(waveFor(n, difficulty)).find((f) => f.name === name)!;
@@ -22,9 +23,9 @@ describe('the panel about a wave', () => {
     }
   });
   it('names the next waves, gilded ones and damage tests too', () => {
-    const next = comingUp(TESTS[0] - 2, 'normal');
+    const next = comingUp({ ...newState(1), wave: TESTS[0] - 2 });
     expect(next.map((c) => [c.n, c.then?.kind ?? null])).toEqual([[14, null], [15, 'test'], [16, null], [17, null], [18, null]]);
     expect(waveName(next[0].wave)).toMatch(/^Gilded /);
-    expect(comingUp(WAVES.length, 'normal')).toHaveLength(5);
+    expect(comingUp({ ...newState(1), wave: WAVES.length })).toHaveLength(5);
   });
 });

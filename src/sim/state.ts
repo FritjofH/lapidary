@@ -39,7 +39,7 @@ export interface Slate extends Tower { kind: SlateKind; power: number }
 export interface Seat { phase: Phase; scraps: string[]; wish: Wish | null; gold: number; level: number; undone?: Undone; /** Ready for the wave. */ go: boolean; /** Gone for good. */ left: boolean }
 
 /** A game on a board of its own. `board` is the number that `makeBoard` makes it from. */
-export interface Expedition { board: number; relics: RelicId[]; /** To choose from before the next gem is placed. */ offer: RelicId[] | null }
+export interface Expedition { board: number; relics: RelicId[]; /** To choose from before the next gem is placed. */ offer: RelicId[] | null; /** The player had this board before. */ known?: true }
 
 /** Plain data only: this is exactly what a save file holds. */
 export interface GameState {

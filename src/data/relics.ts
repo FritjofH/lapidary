@@ -46,6 +46,8 @@ export const LONE = 3;
 /** A relic is chosen after each of these waves. */
 export const RELIC_WAVES: readonly number[] = [10, 20, 30, 40];
 export const RELIC_CHOICES = 3;
+/** Odds level from which Rough Cut is on offer. With worse odds for good, no gem would ever be good enough. */
+export const ROUGH_FROM = 5;
 
 const more = (share: number) => `${Math.round(Math.abs(share - 1) * 100)}%`;
 /** Texts are made from the numbers, so that they always tell the truth. */
@@ -57,7 +59,7 @@ const relic = (name: string, perks: Partial<Perks>, tell: (p: Perks) => [gives: 
 export const RELICS: Record<RelicId, Relic> = {
   finger: relic('Sixth Finger', { gems: 1, merge: false }, () => ['You place six gems a round.', 'Gems cannot be merged any more. Recipes still work.']),
   vein: relic('Narrow Vein', { lost: 2 }, () => ['Two gem types never come again, so the others come more often.', 'Recipes that need those two are out of reach.']),
-  glass: relic('Glass Vault', { hits: 1.35, magic: 1.35, vault: 0.5 }, (p) => [`All towers deal ${more(p.hits)} more damage.`, 'The vault holds only half as much.']),
+  glass: relic('Glass Vault', { hits: 1.3, magic: 1.3, vault: 0.5 }, (p) => [`All towers deal ${more(p.hits)} more damage.`, 'The vault holds only half as much.']),
   oath: relic('Hunter’s Oath', { kills: 2, mvp: false }, () => ['Kills make a tower stronger twice as fast, and twice as far.', 'No tower earns MVP stacks any more. They keep those they have.']),
   sight: relic('Long Sight', { range: 1.5, haste: 0.9 }, (p) => [`Towers reach ${p.range} cells further.`, `They attack ${more(p.haste)} slower.`]),
   blood: relic('Blood Money', { gold: 1.6, health: 1.1 }, (p) => [`Creatures carry ${more(p.gold)} more gold.`, `They have ${more(p.health)} more health.`]),

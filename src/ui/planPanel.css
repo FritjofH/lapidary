@@ -1,0 +1,23 @@
+:root { --plan: #ff7fdb; }
+.plan { flex: none; display: grid; gap: 7px; padding: 8px 10px; border-color: var(--plan); }
+.plan .head { display: flex; align-items: center; gap: 8px; }
+.plan .name { flex: 1; min-height: 32px; padding: 0; border: 0; background: none; box-shadow: none; text-align: left; font: 400 17px/1.15 var(--display); color: var(--plan); }
+.plan .icon { width: 32px; min-height: 32px; }
+.plan ul { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.plan li > * { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 2px 8px 2px 5px; border: 1px dashed var(--line); border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--dim); }
+.plan li > button { border: 1px solid var(--good); color: var(--text); font-weight: 700; }
+.plan li b { color: var(--good); }
+.card.planned { border-color: var(--plan); }
+.card.planned:not(.on) { box-shadow: 0 0 0 1px var(--plan), 0 0 14px #ff6fd666; }
+.card p.want.planned, .pick .about p.want.planned { color: var(--plan); font-weight: 700; }
+.card button.planned, .pick button.planned, .wishes button.planned { border-color: var(--plan); color: var(--plan); }
+@media (max-width: 720px) {
+  /* One row: the board needs the room. */
+  .plan { display: flex; align-items: center; padding: 4px 8px; gap: 8px; }
+  .plan .head { display: contents; }
+  .plan .name { display: none; }
+  .plan .icon { order: 1; }
+  .plan ul { flex: 1; }
+  .plan li > * { font-size: 0; gap: 2px; padding: 2px 5px; }
+  .plan li b { font-size: 13px; }
+}

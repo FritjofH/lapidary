@@ -1,10 +1,12 @@
 import './endPage.css';
 import './statsPage.css';
+import './tabs.css';
 import { TESTS } from '../data/balance';
 import { DIFFICULTIES } from '../data/difficulty';
 import { TOWERS } from '../data/towers';
 import { KIND_INFO, type CreepKind } from '../data/waves';
 import { bestEndless, bestTests, difficultyOf, history, summarize, type Played, type Ranked } from '../history';
+import type { Mode } from '../mode';
 import { results } from '../save';
 import { h, markup, openPage } from './dom';
 import { day, kills, num, outcome, percent, plural, short } from './format';
@@ -12,6 +14,7 @@ import { towerIcon } from './icons';
 import { killTime, medalBadge } from './medals';
 
 const TOP = 5;
+const TABS: { mode: Mode; name: string }[] = [{ mode: 'classic', name: 'Classic' }, { mode: 'expedition', name: 'Expedition' }];
 
 const stat = (name: string, value: string) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
 
@@ -40,8 +43,8 @@ function damageTests(games: Played[]) {
     h('ul', { class: 'lines' }, ...best.map((t) => h('li', {}, h('b', {}, `Wave ${t.wave}`), h('span', {}, medalBadge(t.wave, t.score), ' ', killTime(t.time) || num(t.score), h('small', {}, DIFFICULTIES[t.difficulty].name))))));
 }
 
-function totals() {
-  const games = history(), s = summarize(games), run = bestEndless(games);
+function totals(mode: Mode) {
+  const games = history(mode), s = summarize(games), run = bestEndless(games);
   if (!s) return [h('p', { class: 'dim' }, 'Finish a game, and your statistics start here.')];
   return [
     h('dl', {}, stat('Games', num(s.games)), stat('Won', `${num(s.wins)} (${percent(s.wins / s.games)})`),
@@ -54,8 +57,8 @@ function totals() {
   ];
 }
 
-function bestGames() {
-  const list = results();
+function bestGames(mode: Mode) {
+  const list = results(mode);
   return h('section', {}, h('h3', {}, 'Best games'), list.length === 0
     ? h('p', { class: 'dim' }, 'No finished games yet. Your ten best will be listed here.')
     : h('ol', { class: 'records' }, ...list.map((r) => h('li', { class: r.won && 'won' },
@@ -64,6 +67,13 @@ function bestGames() {
 }
 
 export function openStats(): () => void {
-  const games = history(), since = games[0] && `${plural(games.length, 'game', 'games')} since ${day(games[0].date)}, on this device.`;
-  return openPage('Statistics', h('div', { class: 'end' }, since && h('p', { class: 'dim' }, since), ...totals(), bestGames()), { width: '760px' });
+  const body = h('div', { class: 'end' });
+  const show = (mode: Mode) => {
+    const games = history(mode), since = games[0] && `${plural(games.length, 'game', 'games')} since ${day(games[0].date)}, on this device.`;
+    tabs.forEach((t, i) => t.setAttribute('aria-pressed', String(TABS[i].mode === mode)));
+    body.replaceChildren(h('p', { class: 'dim' }, since), ...totals(mode), bestGames(mode));
+  };
+  const tabs = TABS.map(({ mode, name }) => h('button', { onclick: () => show(mode) }, name));
+  show('classic');
+  return openPage('Statistics', h('div', { class: 'stats-page' }, h('div', { class: 'tabs' }, ...tabs), body), { width: '760px' });
 }

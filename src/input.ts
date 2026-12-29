@@ -11,7 +11,7 @@ interface InputHandlers {
   /** A finger that stays where it is. */
   hold: (at: Position) => void;
   action: (action: KeyAction) => void;
-  /** Keys 1–5, counted from 0. */
+  /** Keys 1–6, counted from 0. The sixth gem comes with a relic. */
   slot: (index: number) => void;
   gesture: () => void;
 }
@@ -92,7 +92,7 @@ export class Input {
   /** Returns whether the key means something here. */
   private handle(e: KeyboardEvent): boolean {
     if (e.code in PAN_CODES) { this.held.add(e.code); return true; }
-    const slot = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+    const slot = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
     if (slot) { this.on.slot(+slot[1] - 1); return true; }
     const action = actionFor(e.code, e.key);
     if (!action) return false;

@@ -4,9 +4,10 @@ import type { List, Row } from '../net/scores';
 import { fetchToplist } from '../net/toplist';
 import { h, openPage } from './dom';
 import { kills, num } from './format';
+import './tabs.css';
 import './toplistPage.css';
 
-const TABS: { list: List; name: string }[] = [{ list: 'solo', name: 'Alone' }, { list: 'daily', name: 'Today’s daily' }, { list: 'vs', name: 'Race' }, { list: 'coop', name: 'Together' }];
+const TABS: { list: List; name: string }[] = [{ list: 'solo', name: 'Alone' }, { list: 'expedition', name: 'Expedition' }, { list: 'daily', name: 'Today’s daily' }, { list: 'vs', name: 'Race' }, { list: 'coop', name: 'Together' }];
 
 function result({ won, castle, endless, wave }: Row): string {
   if (!won) return `Wave ${wave}`;

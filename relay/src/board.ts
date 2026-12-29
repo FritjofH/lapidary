@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Game } from '../../src/sim/game';
-import { judge, judgeAlone, judgeDaily, readEntry, weigh, type Entry, type List, type Row, type Verdict } from '../../src/net/scores';
+import { judge, judgeAlone, judgeDaily, judgeExpedition, readEntry, weigh, type Entry, type List, type Row, type Verdict } from '../../src/net/scores';
 import { readCode } from '../../src/net/messages';
 import { guarded, isFaultCode } from './faults';
 
@@ -35,6 +35,7 @@ export class Board extends DurableObject<Env> {
 
   private judge(e: Entry): Judged | Promise<Judged | null> | null {
     if (e.kind === 'solo') return { names: e.name, verdict: judgeAlone(e.seed, e.difficulty, e.tape) };
+    if (e.kind === 'expedition') return { names: e.name, verdict: judgeExpedition(e.seed, e.difficulty, e.board, e.tape) };
     if (e.kind === 'daily') return isAbout(e.day) ? { names: e.name, verdict: judgeDaily(e.day, e.tape) } : null;
     return this.judgeRoom(e);
   }

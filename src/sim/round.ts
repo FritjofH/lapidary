@@ -162,7 +162,7 @@ export const levelCost = (s: GameState): number | null => (perksOf(s).odds ? (LE
 export function upgradeOdds(s: GameState): Outcome {
   if (s.phase === 'won' || s.phase === 'lost') return 'The game is over.';
   const cost = levelCost(s);
-  if (cost === null) return 'Your odds are as good as they get.';
+  if (cost === null) return perksOf(s).odds ? 'Your odds are as good as they get.' : 'A relic keeps your odds where they are.';
   if (s.gold < cost) return `That costs ${cost} gold.`;
   s.gold -= cost;
   s.level++;

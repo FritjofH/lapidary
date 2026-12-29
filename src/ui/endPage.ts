@@ -1,9 +1,11 @@
 import './endPage.css';
-import { CASTLE_HP, MAX_MVP } from '../data/balance';
+import { MAX_MVP } from '../data/balance';
 import { DIFFICULTIES } from '../data/difficulty';
 import { TOWERS } from '../data/towers';
 import { KIND_INFO, WAVES } from '../data/waves';
 import { bestEndless, history, testResults } from '../history';
+import { modeOf } from '../mode';
+import { vaultOf } from '../sim/relics';
 import { players } from '../sim/seats';
 import { recordResult, results } from '../save';
 import type { GameState, Tower } from '../sim/state';
@@ -14,6 +16,7 @@ import { dailyLine } from './dailyPage';
 import { kills, num, outcome, percent } from './format';
 import { towerIcon } from './icons';
 import { killTime, medalBadge } from './medals';
+import { relicList } from './relicPanel';
 
 const TOP_TOWERS = 5;
 
@@ -42,7 +45,7 @@ function bestTowers(s: GameState) {
 
 /** An endless game is measured against the longest one before it. */
 function endlessSummary(s: GameState) {
-  const held = s.wave - 1, past = held - WAVES.length, before = bestEndless(history(), s.seed);
+  const held = s.wave - 1, past = held - WAVES.length, before = bestEndless(history(modeOf(s)), s.seed);
   return h('div', { class: 'summary', tabindex: -1 },
     h('p', { class: 'lead' }, past === 0 ? 'You won, and fell in the first endless wave.' : `You held ${held} waves, ${past} of them after ${KIND_INFO.final.name}.`),
     s.wave > (before?.wave ?? 0) ? h('p', { class: 'best' }, 'Your longest endless game yet') : h('p', { class: 'dim' }, `Your longest: wave ${before!.wave}`));
@@ -57,7 +60,7 @@ function verdict(s: GameState) {
 const teamSummary = (s: GameState) => h('div', { class: 'summary', tabindex: -1 }, h('p', { class: 'lead' }, s.endless ? `Your team held ${s.wave - 1} waves.` : verdict(s)));
 
 function summary(s: GameState) {
-  const { best } = recordResult(s), top = results()[0];
+  const { best } = recordResult(s), top = results(modeOf(s))[0];
   return h('div', { class: 'summary', tabindex: -1 },
     h('p', { class: 'lead' }, verdict(s)),
     best ? h('p', { class: 'best' }, 'Your best game yet') : top && h('p', { class: 'dim' }, `Your best: ${outcome(top)}, ${kills(top.kills)}`));
@@ -70,7 +73,7 @@ function damageTests(s: GameState) {
 }
 
 /** Without `onAgain` there is no second try, as in a race, whose standings then go in `standings`. */
-interface EndActions { onAgain?: () => void; standings?: HTMLElement; /** What the toplist said. */ toplist?: Promise<string>; onMenu: () => void; onEndless: () => void }
+interface EndActions { onAgain?: () => void; /** The same board with other gems. */ onSameBoard?: () => void; standings?: HTMLElement; /** What the toplist said. */ toplist?: Promise<string>; onMenu: () => void; onEndless: () => void }
 
 /** The latest try, ready to send to a friend. */
 function dailyResult(date: string) {
@@ -93,9 +96,12 @@ function choices({ phase, endless }: GameState, actions: EndActions, press: (run
   return h('div', {},
     h('div', { class: 'actions' },
       won && button('Keep going', actions.onEndless, true),
-      actions.onAgain && button(won || endless ? 'Play again' : 'Try again', actions.onAgain, !won), button('Main menu', actions.onMenu)),
+      actions.onAgain && button(won || endless ? 'Play again' : 'Try again', actions.onAgain, !won), actions.onSameBoard && button('Same board again', actions.onSameBoard), button('Main menu', actions.onMenu)),
     won && h('p', { class: 'dim' }, 'Your win is safe. Keep going in endless mode, where every wave is tougher, and see how far this maze gets.'));
 }
+
+const relicsTaken = (s: GameState) => s.expedition !== undefined && s.expedition.relics.length > 0 && h('section', {}, h('h3', {}, 'Your relics'), relicList(s));
+const kindOf = (s: GameState) => `${s.expedition ? 'Expedition · ' : ''}${DIFFICULTIES[s.difficulty].name}`;
 
 /** Returns a function that closes the page and does nothing else. */
 export function openEnd(state: GameState, actions: EndActions): () => void {
@@ -109,13 +115,14 @@ export function openEnd(state: GameState, actions: EndActions): () => void {
     actions.standings,
     h('dl', {},
       stat('Wave reached', state.endless ? String(state.wave) : `${state.wave} of ${WAVES.length}`), stat('Kills', num(state.kills)),
-      stat('Leaks', num(state.leaks)), stat('Vault left', `${num(state.castle)} of ${CASTLE_HP}`)),
+      stat('Leaks', num(state.leaks)), stat('Vault left', `${num(state.castle)} of ${vaultOf(state)}`)),
     choices(state, actions, press),
     state.daily !== null && dailyResult(state.daily),
+    relicsTaken(state),
     awardList(state),
     bestTowers(state),
     state.tests.length > 0 && damageTests(state),
-    h('p', { class: 'dim seed' }, `${DIFFICULTIES[state.difficulty].name} · Seed `, h('span', {}, String(state.seed))));
+    h('p', { class: 'dim seed' }, `${kindOf(state)} · Seed `, h('span', {}, String(state.seed))));
   const close = openPage(won ? 'The vault is safe' : 'The vault has fallen', content, { width: '560px', onClose: () => next() });
   // A key still held from the fight must not press a button here.
   top.focus();

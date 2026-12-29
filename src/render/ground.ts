@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SIZE, type Point } from '../data/balance';
 import { art } from './assets';
 import { NOISE_PERIOD, noisePixels, readNoise } from './noise';
-import { dirtMask, MASK_SIZE, shadeMask } from './dirt';
+import { dirtMask, MASK_SIZE, pondMask, shadeMask } from './dirt';
 
 const HALF = SIZE / 2, WORLD = 200, BROAD_SIZE = 1024;
 const linear = (hex: string) => new THREE.Color(hex);
@@ -18,10 +18,10 @@ export function groundHeight(x: number, z: number): number {
 const PARS = /* glsl */ `
 varying vec3 vGround;
 uniform sampler2D uMask, uGrass, uDirt, uGrassN, uDirtN;
-uniform vec3 uSun, uMid, uDeep, uDry, uClay, uEarth, uCursor;
+uniform vec3 uSun, uMid, uDeep, uDry, uClay, uEarth, uCursor, uWater, uShallow;
 uniform sampler2D uNoise, uBroad;
 float noise2(vec2 p) { return texture2D(uNoise, p / ${NOISE_PERIOD.toFixed(1)}).r; }
-float gDirt;`;
+float gDirt, gWater;`;
 
 /** Broad strokes of colour first, then the photo's light and dark on top: that is what reads as painted. */
 const COLOR = /* glsl */ `
@@ -51,6 +51,11 @@ const COLOR = /* glsl */ `
     vec3 dirt = mix(uEarth, uClay, smoothstep(0.25, 0.75, soil * 0.6 + stroke * 0.4)) * (0.5 + soil * 0.95);
     grass = mix(grass, dirt, gDirt);
   }
+  // Ponds: a wet edge, then water that is darker where it is deep.
+  float water = mask.b + (stroke - 0.5) * 0.08 * step(0.02, mask.b);
+  gWater = smoothstep(0.24, 0.28, water);
+  grass = mix(grass, uEarth * 0.55, smoothstep(0.12, 0.24, water) * step(0.02, mask.b));
+  grass = mix(grass, mix(uShallow, uWater, smoothstep(0.26, 0.8, mask.b)) * (0.85 + stroke * 0.3), gWater);
   diffuseColor.rgb = grass * (1.0 - 0.5 * mask.g);
   // The grid is only there while building, around the cursor.
   vec2 line = abs(fract(p + 0.5) - 0.5);
@@ -64,7 +69,7 @@ const NORMAL = /* glsl */ `
   vec2 at = vGround.xz, dx = dFdx(at), dy = dFdy(at);
   vec3 bump = texture2D(uGrassN, at * 0.21).xyz;
   if (gDirt > 0.0) bump = mix(bump, textureGrad(uDirtN, at * 0.17, dx * 0.17, dy * 0.17).xyz, gDirt);
-  bump = bump * 2.0 - 1.0;
+  bump = mix(bump * 2.0 - 1.0, vec3(0.0, 0.0, 1.0), gWater);
   normal = normalize(normal + (viewMatrix * vec4(bump.x, 0.0, -bump.y, 0.0)).xyz * 0.55);
 }`;
 
@@ -116,6 +121,7 @@ export class Ground {
       uMask: { value: this.mask }, uGrass: map('grass'), uDirt: map('dirt'), uGrassN: map('grass-normal'), uDirtN: map('dirt-normal'), uCursor: { value: this.cursor },
       uSun: { value: linear('#8f9f52') }, uMid: { value: linear('#5f8043') }, uDeep: { value: linear('#42663d') }, uDry: { value: linear('#b3a35c') },
       uClay: { value: linear('#c09a6c') }, uEarth: { value: linear('#86653f') },
+      uWater: { value: linear('#2f6f7d') }, uShallow: { value: linear('#6fb0a4') },
     };
     const material = new THREE.MeshLambertMaterial();
     material.onBeforeCompile = (shader) => {
@@ -139,6 +145,12 @@ export class Ground {
   setCells(cells: readonly number[]) {
     const shade = shadeMask(cells);
     for (let i = 0; i < shade.length; i++) this.pixels[i * 4 + 1] = shade[i] * 255;
+    this.mask.needsUpdate = true;
+  }
+
+  setPonds(cells: readonly number[]) {
+    const pond = pondMask(cells);
+    for (let i = 0; i < pond.length; i++) this.pixels[i * 4 + 2] = pond[i] * 255;
     this.mask.needsUpdate = true;
   }
 

@@ -3,6 +3,7 @@ import { CASTLE_HP, MAX_MVP, MAX_WISH, ODDS, SIZE } from './data/balance';
 import { DIFFICULTIES, DIFFICULTY_ORDER, type Difficulty } from './data/difficulty';
 import { isRelic } from './data/relics';
 import { SLATES } from './data/slates';
+import { modeOf, type Mode } from './mode';
 import { GEM_TYPES, TOWERS } from './data/towers';
 import { WAVES } from './data/waves';
 import { brokenRules } from './sim/check';
@@ -13,7 +14,7 @@ import { newState, type GameState } from './sim/state';
 import { isTally, tallyOf } from './sim/tally';
 
 const SAVE_KEY = 'lapidary.save';
-const RESULTS_KEY = 'lapidary.results';
+const RESULTS_KEYS: Record<Mode, string> = { classic: 'lapidary.results', expedition: 'lapidary.results.expedition' };
 const MAX_RESULTS = 10;
 
 /** `difficulty` is missing on results from before there was a choice. */
@@ -45,7 +46,7 @@ const isNote = (amount: string): Check => (v) => v === null || matches(v, { kind
 const FEATS_SHAPE: Record<string, Check> = { strike: isNote('amount'), luck: isNote('chance'), clean: whole(0), cleanest: whole(0) };
 const listOf = (ok: Check): Check => (v) => Array.isArray(v) && v.every(ok);
 const relicList: Check = (v) => listOf(isRelic)(v) && new Set(v as string[]).size === (v as string[]).length;
-const EXPEDITION_SHAPE: Record<string, Check> = { board: whole(0, 0xffffffff), relics: relicList, offer: (v) => v === null || relicList(v) };
+const EXPEDITION_SHAPE: Record<string, Check> = { board: whole(0, 0xffffffff), relics: relicList, offer: (v) => v === null || relicList(v), known: (v) => v === undefined || v === true };
 const isDifficulty: Check = (v) => typeof v === 'string' && Object.hasOwn(DIFFICULTIES, v);
 
 /** Far beyond what any vault can hold in endless mode. */
@@ -136,28 +137,28 @@ const compare = (a: Result, b: Result) =>
   Number(b.won) - Number(a.won) || (a.won ? rank(b) - rank(a) : 0) || ((b.endless ?? 0) - (a.endless ?? 0)) || (a.won ? b.castle - a.castle : 0) || b.wave - a.wave || b.kills - a.kills;
 
 /** Null when storage is blocked, so that nobody is told of a personal best we cannot know. */
-function readResults(): Result[] | null {
+function readResults(mode: Mode): Result[] | null {
   let text: string | null;
-  try { text = localStorage.getItem(RESULTS_KEY); } catch { return null; }
+  try { text = localStorage.getItem(RESULTS_KEYS[mode]); } catch { return null; }
   try {
     const list: unknown = JSON.parse(text ?? '[]');
     return Array.isArray(list) ? list.filter((r): r is Result => matches(r, RESULT_SHAPE)).sort(compare).slice(0, MAX_RESULTS) : [];
   } catch { return []; }
 }
 
-export const results = (): Result[] => readResults() ?? [];
+export const results = (mode: Mode = 'classic'): Result[] => readResults(mode) ?? [];
 
 const sameGame = (a: Result, b: Result) =>
   a.seed === b.seed && a.wave === b.wave && a.won === b.won && a.castle === b.castle && a.kills === b.kills;
 
 /** Adds how far an endless game got to the win it began with. That win stays as it was. */
-export function recordEndless({ seed, wave, kills }: GameState): void {
-  const list = readResults();
+export function recordEndless(state: GameState): void {
+  const { seed, wave, kills } = state, mode = modeOf(state), list = readResults(mode);
   // A daily game can be won more than once: the latest win is the one that went on.
   const win = list?.filter((r) => r.won && r.seed === seed).sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!list || !win) return;
   Object.assign(win, { endless: wave, kills });
-  write(RESULTS_KEY, list.sort(compare));
+  write(RESULTS_KEYS[mode], list.sort(compare));
 }
 
 /** Safe to call again for the same finished game: it is listed once and gets the same answer. */
@@ -166,10 +167,10 @@ export function recordResult(state: GameState): { record: Result; best: boolean 
     difficulty: state.difficulty,
     wave: state.wave, won: state.phase === 'won', castle: state.castle, kills: state.kills, date: new Date().toISOString(), seed: state.seed,
   };
-  const old = readResults();
+  const mode = modeOf(state), old = readResults(mode);
   const known = old?.find((r) => sameGame(r, fresh));
   if (known) return { record: known, best: old![0] === known };
   const list = [...(old ?? []), fresh].sort(compare).slice(0, MAX_RESULTS);
-  if (old) write(RESULTS_KEY, list);
+  if (old) write(RESULTS_KEYS[mode], list);
   return { record: fresh, best: old !== null && list[0] === fresh };
 }

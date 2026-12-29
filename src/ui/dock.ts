@@ -1,21 +1,23 @@
 import { ARMOR_NAMES, ATTACK_NAMES, FINAL_COATS, matchOf, type AttackType } from '../data/armor';
-import { CASTLE_HP, DOWNGRADE_COST, MAX_WISH, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
-import { SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
+import { DOWNGRADE_COST, MAX_WISH, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
+import { SLATE_KINDS, SLATES, type SlateKind } from '../data/slates';
 import { GEM_NAMES, GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/towers';
-import { extraAfter, GILDED, KIND_INFO, waveFor, type Wave } from '../data/waves';
+import { GILDED, KIND_INFO, type Wave } from '../data/waves';
 import type { Laying } from '../preview';
 import type { Command } from '../sim/game';
 import { recipesFor } from '../sim/recipes';
-import { canUndo, canWish, isBuilding, mergeResult } from '../sim/round';
+import { extraIn, slatePrice, vaultOf, waveIn } from '../sim/relics';
+import { canHope, canUndo, canWish, isBuilding, mergeResult } from '../sim/round';
 import { gemsPerRound, isOwn, ownGems, players } from '../sim/seats';
 import { slateOffers } from '../sim/slates';
 import type { GameState, Tower, Wish } from '../sim/state';
 import { describeSlate, describeTower } from './describe';
 import { h, markup } from './dom';
 import { towerIcon } from './icons';
-import { wanted } from './recipeModel';
+import { partsToFind, wanted } from './recipeModel';
+import { relicCards } from './relicPanel';
 
-const COUNTED: Record<number, string> = { 3: 'three', 4: 'four', 5: 'five' };
+const COUNTED: Record<number, string> = { 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
 
 export interface DockActions {
   send(c: Command): void;
@@ -70,6 +72,15 @@ export function choices(s: GameState, t: Tower): Choice[] {
   return isBuilding(s) ? recipeChoices(s, t) : [];
 }
 
+/** What a gem is good for: first of all the marked recipe, of which it can be a part of `out`. */
+function wantLine(s: GameState, kind: string, out: string | undefined) {
+  if (out) return h('p', { class: 'want planned' }, `Marked: part of ${TOWERS[out].name}`);
+  const want = wanted(s, kind);
+  return want && h('p', { class: 'want' }, want);
+}
+
+const choiceLook = ({ special, kind }: Choice, plan: ReadonlyMap<string, string>) => `${special ? 'special' : ''} ${kind && plan.has(kind) ? 'planned' : ''}`;
+
 /** The bottom of the screen: what to do next. */
 export class Dock {
   readonly root = h('div', { class: 'dock' });
@@ -81,7 +92,9 @@ export class Dock {
   draw(s: GameState, selected: number | null) {
     const scroll = this.root.querySelector('.hand')?.scrollLeft ?? 0;
     const fresh = ownGems(s);
-    if (s.phase === 'place') {
+    if (s.expedition?.offer) {
+      this.root.replaceChildren(...relicCards(s, s.expedition.offer, (relic) => this.on.send({ type: 'relic', relic })));
+    } else if (s.phase === 'place') {
       this.root.replaceChildren(...this.placePrompt(s, fresh));
     } else if (s.phase === 'choose') {
       this.root.replaceChildren(this.pick(s, fresh.find((t) => t.id === selected)), h('div', { class: 'hand' }, ...fresh.map((t, i) => this.card(s, t, i, t.id === selected))));
@@ -89,6 +102,13 @@ export class Dock {
     } else if (s.phase === 'ready') {
       this.root.replaceChildren(...this.readyPrompt(s));
     } else this.root.replaceChildren();
+  }
+
+  /** Points a key at one of the relics on offer. The same key again takes it. */
+  pointAtRelic(i: number) {
+    const card = this.root.querySelectorAll<HTMLButtonElement>('.relic')[i];
+    if (card && card === document.activeElement) card.click();
+    else card?.focus();
   }
 
   private placePrompt(s: GameState, fresh: Tower[]) {
@@ -123,8 +143,9 @@ export class Dock {
 
   private wishRow(s: GameState, cost: number) {
     const wish = (target: Wish['target']) => { this.wishing = false; this.on.send({ type: 'wish', target }); };
-    const button = (target: Wish['target'], picture: string, title: string) =>
-      h('button', { title, 'aria-label': `Wish for ${wishName(target)}`, disabled: s.gold < cost, onclick: () => wish(target) }, icon(picture, 28));
+    const planned = new Set([...partsToFind(s).keys()].map((kind) => TOWERS[kind].gem?.type));
+    const button = (target: Wish['target'], picture: string, title: string) => canHope(s, target) &&
+      h('button', { title, class: planned.has(target as GemType) && 'planned', 'aria-label': `Wish for ${wishName(target)}`, disabled: s.gold < cost, onclick: () => wish(target) }, icon(picture, 28));
     return h('div', { class: 'prompt panel wishes' },
       h('small', {}, `Pick a gem, or a slate to get its gems. ${Math.round(WISH_CHANCE[0] * 100)}% of this round's gems will follow your wish, and you can pay to make it stronger.`),
       h('div', {}, ...GEM_TYPES.map((g) => button(g, `${g}5`, GEM_NAMES[g]))),
@@ -133,11 +154,11 @@ export class Dock {
 
   private repairButton(s: GameState) {
     const cost = repairCost(s.repairs);
-    return s.castle < CASTLE_HP && h('button', { class: 'buy', disabled: s.gold < cost, title: 'Repair the vault', onclick: () => this.on.send({ type: 'repair' }) }, ...priced(`Vault +${REPAIR_HP}`, cost), h('kbd', {}, 'V'));
+    return s.castle < vaultOf(s) && h('button', { class: 'buy', disabled: s.gold < cost, title: 'Repair the vault', onclick: () => this.on.send({ type: 'repair' }) }, ...priced(`Vault +${REPAIR_HP}`, cost), h('kbd', {}, 'V'));
   }
 
   private readyPrompt(s: GameState) {
-    const wave = waveFor(s.wave, s.difficulty, players(s)), kind = KIND_INFO[wave.kind], offers = slateOffers(s), cost = slateCost(s.slates.length), then = extraAfter(s.wave, s.difficulty, players(s));
+    const wave = waveIn(s, s.wave, players(s)), kind = KIND_INFO[wave.kind], offers = slateOffers(s), cost = slatePrice(s), then = extraIn(s, s.wave, players(s));
     return [
       offers.length > 0 && h('div', { class: 'prompt panel slates' },
         h('small', {}, 'Your leftover gems can make a slate, a trap for the path.'),
@@ -155,8 +176,8 @@ export class Dock {
   }
 
   private card(s: GameState, t: Tower, index: number, on: boolean) {
-    const special = choices(s, t).some((c) => c.kind);
-    return h('div', { class: `card panel ${on ? 'on' : ''} ${special ? 'makes' : ''}`, onclick: () => this.on.select(t.id) },
+    const special = choices(s, t).some((c) => c.kind), planned = partsToFind(s).has(t.kind);
+    return h('div', { class: `card panel ${on ? 'on' : ''} ${special ? 'makes' : ''} ${planned ? 'planned' : ''}`, onclick: () => this.on.select(t.id) },
       h('div', { class: 'top' }, icon(t.kind, 34), h('span', {}, TOWERS[t.kind].name, ' ', h('kbd', {}, String(index + 1)))),
       ...this.details(s, t, on));
   }
@@ -164,11 +185,11 @@ export class Dock {
   /** What a new gem does, and what can be done with it. */
   private details(s: GameState, t: Tower, on: boolean) {
     const stop = (run: () => void) => (e: Event) => { e.stopPropagation(); run(); };
-    const want = wanted(s, t.kind);
+    const plan = partsToFind(s), button = (c: Choice) => h('button', { class: choiceLook(c, plan), onclick: stop(() => this.on.send(c.command)) }, c.kind && icon(c.kind, 20), h('span', {}, c.label), on && c.key && h('kbd', {}, c.key));
     return [
       h('p', {}, describeTower(t.kind)[0] ?? 'Plain, heavy damage'),
-      want && h('p', { class: 'want' }, want),
-      ...choices(s, t).filter((c) => on || !c.minor).map((c) => h('button', { class: c.special && 'special', onclick: stop(() => this.on.send(c.command)) }, c.kind && icon(c.kind, 20), h('span', {}, c.label), on && c.key && h('kbd', {}, c.key))),
+      wantLine(s, t.kind, plan.get(t.kind)),
+      ...choices(s, t).filter((c) => on || !c.minor).map(button),
     ];
   }
 }

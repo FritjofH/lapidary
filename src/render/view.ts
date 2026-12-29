@@ -11,7 +11,9 @@ import { inside, Track } from '../sim/grid';
 import type { Hover } from '../preview';
 import type { Settings } from '../settings';
 import type { GameState, Tower } from '../sim/state';
-import { buildBoard, MID, toWorld } from './board';
+import { emptyCells, ROCK, type Board } from '../sim/board';
+import { boardOf } from '../sim/makeBoard';
+import { buildMarks, MID, setMarks, toWorld } from './board';
 import { CreepLights } from './creepLights';
 import { CreepView } from './creeps';
 import { creepPosition, Effects } from './effects';
@@ -20,6 +22,7 @@ import { buildTower, type TowerModel } from './gemMeshes';
 import { Glows } from './glow';
 import { Ground } from './ground';
 import { GEM_COLORS } from './palette';
+import { PlanView } from './plans';
 import { Pool } from './pool';
 import { buildScenery } from './scenery';
 import { buildSlate, SlateView } from './slates';
@@ -36,13 +39,14 @@ function ringMesh(color: string, opacity: number, inner = 0.975) {
   mesh.visible = false;
   return mesh;
 }
+const same = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 /** Half the width of a creep, in cells. */
 const bodyOf = (c: Creep) => (isHuge(c) ? 1.2 : 0.45);
 const reach = (e: Effect) => ('radius' in e && e.k !== 'cleave' ? e.radius : 0);
 
 interface Ringed extends Point { def: TowerDef }
 
-export interface Frame { dt: number; alpha: number; selected: number | null; foe: Creep | null; hover: Hover | null; /** Good places to build, for a new player. */ marks: readonly Point[] }
+export interface Frame { dt: number; alpha: number; selected: number | null; foe: Creep | null; hover: Hover | null; /** Good places to build, for a new player. */ marks: readonly Point[]; /** Towers that the marked recipe is about. */ planned: ReadonlySet<number> }
 
 /** Draws a game. It reads the game and never changes it. */
 export class View {
@@ -60,6 +64,7 @@ export class View {
   private sample: { key: string; model: THREE.Object3D } | null = null;
   private readonly arrows: Pool;
   private readonly marks: Pool;
+  private readonly plans: PlanView;
   private readonly towers = new Map<number, TowerModel & Point & { kind: string; halo: THREE.Mesh; born: number; color: THREE.Color; burn: number }>();
   private readonly heights = new Map<number, number>();
   private readonly dummy = new THREE.Object3D();
@@ -68,12 +73,15 @@ export class View {
   private readonly rangeRing = ringMesh('#fff1c9', 0.75);
   private readonly auraRing = ringMesh('#7df0c8', 0.6);
   private readonly foeRing = ringMesh('#ffcf56', 0.95, 0.86);
-  private readonly hoard: THREE.Object3D;
+  private readonly points = buildMarks();
+  private readonly hoard = this.points.getObjectByName('hoard')!;
+  private readonly rocks: StoneView;
+  private board: Board | null = null;
   private track: Track | null = null;
   private readonly sun = new THREE.DirectionalLight('#ffe9c2', 2.9);
   private readonly scenery = buildScenery();
   private readonly ground = new Ground();
-  private drawnCells: string | null = null;
+  private drawnCells: readonly number[] = [];
   private drawnRoute: Point[] | null = null;
   private quality: Settings['quality'] | null = null;
   private showPath = true;
@@ -98,13 +106,13 @@ export class View {
     this.scene.environmentIntensity = 0.4;
     this.addLights();
 
-    const board = buildBoard();
-    this.scene.add(board, this.ground.mesh, this.scenery.root, this.rangeRing, this.auraRing, this.foeRing);
-    this.hoard = board.getObjectByName('hoard')!;
+    this.scene.add(this.points, this.ground.mesh, this.scenery.root, this.rangeRing, this.auraRing, this.foeRing);
     this.stones = new StoneView(this.scene);
+    this.rocks = new StoneView(this.scene, ROCK, { color: '#d3cfa4', tall: 1.5 });
     const arrow = new THREE.Shape([new THREE.Vector2(0.2, 0), new THREE.Vector2(-0.1, 0.13), new THREE.Vector2(-0.03, 0), new THREE.Vector2(-0.1, -0.13)]);
     this.arrows = new Pool(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }), 900, this.scene);
     this.marks = new Pool(new THREE.BoxGeometry(0.86, 0.05, 0.86), new THREE.MeshBasicMaterial({ color: '#6dffc4', transparent: true, opacity: 0.55, toneMapped: false }), 5, this.scene);
+    this.plans = new PlanView(this.scene);
     this.ghost = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.06, 0.94), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, toneMapped: false }));
     this.scene.add(this.ghost);
     this.creeps = new CreepView(this.scene);
@@ -243,10 +251,10 @@ export class View {
     this.stones.clear();
     this.slates.clear();
     this.creeps.clear();
-    this.drawnCells = null;
+    this.drawnCells = [];
   }
 
-  render(game: Game, { dt, alpha, selected, foe, hover, marks }: Frame) {
+  render(game: Game, { dt, alpha, selected, foe, hover, marks, planned }: Frame) {
     this.time += dt;
     const combat = game.state.phase === 'wave' ? game.combat : null;
     this.glows.begin(this.camera);
@@ -256,6 +264,7 @@ export class View {
     this.syncRings(this.ringed(game.state, selected, hover));
     this.syncFoe(foe, alpha);
     this.drawMarks(marks);
+    this.plans.update([...planned].flatMap((id) => this.towers.get(id) ?? []), this.time);
     this.drawPath(game.route, hover);
     this.creeps.update(combat?.creeps ?? [], alpha, dt, this.camera);
     this.creepLights.update(combat?.creeps ?? [], alpha, this.time);
@@ -270,10 +279,21 @@ export class View {
     this.drawShaken(dt);
   }
 
-  private syncBoard({ state: { cells, phase }, route }: Game, hover: Hover | null, dt: number) {
-    const key = cells.join();
-    if (key !== this.drawnCells || route !== this.drawnRoute) {
-      this.drawnCells = key;
+  /** Another game can be on another board. */
+  private setBoard(board: Board) {
+    if (board === this.board) return;
+    this.board = board;
+    const cells = emptyCells(board);
+    setMarks(this.points, board.waypoints);
+    this.rocks.sync(cells);
+    this.ground.setPonds(cells);
+  }
+
+  private syncBoard({ state, route }: Game, hover: Hover | null, dt: number) {
+    const { cells, phase } = state, { drawnCells } = this;
+    this.setBoard(boardOf(state));
+    if (route !== this.drawnRoute || !same(cells, drawnCells)) {
+      this.drawnCells = cells.slice();
       this.drawnRoute = route;
       this.shadowsUntil = this.time + 0.5;
       this.stones.sync(cells);

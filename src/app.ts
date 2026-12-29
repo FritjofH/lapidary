@@ -9,6 +9,8 @@ import type { Difficulty } from './data/difficulty';
 import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
 import { PACKRAT, type CreepKind } from './data/waves';
+import { RELICS } from './data/relics';
+import { modeOf, type Mode } from './mode';
 import { foeAt } from './foe';
 import { beginGuide, endGuide, goodCells, GUIDED, guideIsOn, hintFor, isNewHere } from './guide';
 import { Pacer, rateFor } from './pacer';
@@ -31,6 +33,7 @@ import { nextMove, type BotStyle } from './sim/bot';
 import type { CombatEvent, Creep } from './sim/combat';
 import { Game, type Command } from './sim/game';
 import { recipesFor } from './sim/recipes';
+import { perksOf } from './sim/relics';
 import { ownGems } from './sim/seats';
 import { slateOffers } from './sim/slates';
 import { isBuilding, mergeResult } from './sim/round';
@@ -48,7 +51,7 @@ import { GuidePanel } from './ui/guidePanel';
 import { Hud } from './ui/hud';
 import { openNewGame } from './ui/newGamePage';
 import { createRecipeBook } from './ui/recipeBook';
-import { discover } from './ui/recipeModel';
+import { discover, markedRecipe, markRecipe, plannedTowers } from './ui/recipeModel';
 import { invitedTo, openTogether } from './ui/roomPage';
 import { openSettings } from './ui/settingsPage';
 import { openStats } from './ui/statsPage';
@@ -56,7 +59,15 @@ import { openStats } from './ui/statsPage';
 const SPEEDS = [1, 2, 4];
 const COMMAND_SOUND = { place: 'place', undo: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place', relic: 'level', give: 'keep', raid: 'special', raided: 'boss' } as const;
 
-const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
+const anyNumber = () => (Math.random() * 2 ** 32) >>> 0;
+const freshGame = (mode: Mode, difficulty: Difficulty) => (mode === 'classic' ? Game.begin(anyNumber(), difficulty) : Game.expedition(anyNumber(), difficulty, anyNumber()));
+
+/** New gems on a board that the player knows by now. */
+function sameBoard({ difficulty, expedition }: GameState): Game {
+  const game = Game.expedition(anyNumber(), difficulty, expedition!.board);
+  game.state.expedition!.known = true;
+  return game;
+}
 
 const BIG: readonly CreepKind[] = ['boss', 'final', 'test', 'packrat'];
 
@@ -91,6 +102,8 @@ export class App {
   private hover: Hover | null = null;
   /** The slate that the next click lays down. */
   laying: Laying | null = null;
+  /** Towers that the marked recipe is about. */
+  private planned: ReadonlySet<number> = new Set();
   /** The tower that trades places with the next one clicked. */
   swapping: number | null = null;
   private readonly input: Input;
@@ -120,9 +133,9 @@ export class App {
       send: (c) => this.send(c), select: (id) => this.select(id), setSpeed: () => this.nextSpeed(), togglePause: () => this.togglePause(),
       toggleBook: () => this.book.toggle(), showUsing: (kind) => this.book.showUsing(kind), menu: () => this.openMenu(),
       bestiary: () => { openBestiary(this.game.state.wave); },
-      lay: (laying) => this.lay(laying), swap: (id) => this.beginSwap(id),
+      lay: (laying) => this.lay(laying), swap: (id) => this.beginSwap(id), marked: () => this.refresh(),
     });
-    this.book = createRecipeBook({ state: () => this.game.state, onSelect: (id) => this.select(id) });
+    this.book = createRecipeBook({ state: () => this.game.state, onSelect: (id) => this.select(id), onMark: () => this.refresh() });
     this.input = new Input(canvas, {
       active: () => this.title === null, tap: (at) => this.click(at), hold: (at) => this.openPing(at), action: (action) => this.actions[action](), slot: (i) => this.selectSlot(i), gesture: () => audio.unlock(),
     });
@@ -229,9 +242,10 @@ export class App {
   private resume(game: Game) { this.play(game, Recorder.resume('', game)); }
 
   private newGame(hasSave: boolean, guided = !hasSave && isNewHere()) {
-    openNewGame({ hasSave, onStart: (difficulty) => {
-      if (guided) beginGuide(); else endGuide();
-      this.startFresh(freshGame(difficulty));
+    openNewGame({ hasSave, guided, onStart: (mode, difficulty) => {
+      if (!guided) endGuide();
+      else if (mode === 'classic') beginGuide();
+      this.startFresh(freshGame(mode, difficulty));
     } });
   }
 
@@ -240,6 +254,8 @@ export class App {
     this.title = null;
     this.reset(game);
     this.recorder = recorder;
+    // A plan belongs to one game.
+    if (game.state.towers.length === 0) markRecipe(null);
     this.ui.append(this.floaters.root, this.hud.root, this.book.root);
     if (this.coop) { this.hud.side.prepend(this.coop.panel.root); this.floaters.root.after(this.coop.pointers.root, this.coop.pings.root); }
     this.hud.side.prepend(this.guide.root);
@@ -321,6 +337,7 @@ export class App {
     audio.play(COMMAND_SOUND[c.type]);
     if (c.type === 'endless') this.closeEnd?.();
     if (c.type === 'combine') this.celebrate(RECIPES[c.recipe].out);
+    if (c.type === 'relic') this.hud.toast(`${RELICS[c.relic].name} is yours`, 'gold');
     if (c.type === 'swap') this.hud.toast('The towers traded places.');
   }
 
@@ -337,6 +354,8 @@ export class App {
   }
 
   private celebrate(kind: string) {
+    const recipe = markedRecipe();
+    if (recipe !== null && RECIPES[recipe].out === kind) markRecipe(null);
     discover(kind);
     this.hud.toast(`${TOWERS[kind].name} made`, 'gold');
   }
@@ -351,6 +370,7 @@ export class App {
     const { towers, slates } = this.game.state;
     if (!towers.some((t) => t.id === this.swapping)) this.swapping = null;
     if (![...towers, ...slates].some((t) => t.id === this.selected)) this.selected = null;
+    this.planned = plannedTowers(this.game.state);
     this.refreshHover();
     this.book.refresh();
   }
@@ -516,10 +536,12 @@ export class App {
   }
 
   private swapKey(t: Tower) {
+    if (!perksOf(this.game.state).swap) { this.hud.toast('A relic keeps your towers where they are.', 'bad'); return; }
     if (!t.fresh && isBuilding(this.game.state)) this.beginSwap(t.id);
   }
 
   private selectSlot(i: number) {
+    if (this.game.state.expedition?.offer) { this.hud.pointAtRelic(i); return; }
     const gem = ownGems(this.game.state)[i];
     if (gem) this.select(gem.id);
   }
@@ -563,13 +585,13 @@ export class App {
     this.refreshHover();
     if (this.title) this.view.drift(dt);
     this.race?.update(this.game.state, dt);
-    this.view.render(this.game, { dt, alpha: this.alpha, selected: this.selected, foe: this.foe, hover: this.hover, marks: this.marks.cells });
+    this.view.render(this.game, { dt, alpha: this.alpha, selected: this.selected, foe: this.foe, hover: this.hover, marks: this.marks.cells, planned: this.planned });
     this.drainEvents();
     if (!this.title) this.hud.update({ game: this.game, selected: this.selected, foe: this.foe, stone: this.stone, laying: this.laying, swapping: this.swapping, speed: this.pace.speed, paused: this.pace.paused });
   }
 
   /** The hints are about a game alone, and not about the one that plays itself behind the title. */
-  private get guided() { return guideIsOn() && [this.title, this.bot, this.race, this.coop].every((o) => o === null); }
+  private get guided() { return guideIsOn() && !this.game.state.expedition && [this.title, this.bot, this.race, this.coop].every((o) => o === null); }
 
   private showHint() {
     const s = this.game.state, { guided } = this, hint = guided ? hintFor(s) : null;
@@ -656,12 +678,13 @@ export class App {
     audio.play(s.phase === 'won' ? 'win' : 'lose');
     if (this.bot) return;
     this.record(s);
-    const again = () => this.startFresh(s.daily ? dailyGame(s.daily) : freshGame(s.difficulty));
-    this.closeEnd = openEnd(s, { toplist: this.toplistNews(), onAgain: this.race || this.coop ? undefined : again, standings: this.race?.panel.root, onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
+    const again = () => this.startFresh(s.daily ? dailyGame(s.daily) : freshGame(modeOf(s), s.difficulty));
+    this.closeEnd = openEnd(s, { toplist: this.toplistNews(), onAgain: this.race || this.coop ? undefined : again, onSameBoard: s.expedition && (() => this.startFresh(sameBoard(s))), standings: this.race?.panel.root, onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
   }
 
   private toplistNews(): Promise<string> | undefined {
     if (this.race?.attacks) return Promise.resolve('Races with attacks are not on the toplist.');
+    if (this.game.state.expedition?.known) return Promise.resolve('You knew this board already, so this game is not on the toplist.');
     const entry = this.entry();
     return entry ? sendIn(entry) : undefined;
   }
@@ -672,7 +695,8 @@ export class App {
     if (this.coop) return { v, kind: 'coop', code: this.coop.link.code, key: this.coop.link.key };
     if (!tape) return null;
     if (this.race) return this.race.entry(tape);
-    const { seed, difficulty, daily } = this.game.state, name = myName();
+    const { seed, difficulty, daily, expedition } = this.game.state, name = myName();
+    if (expedition) return expedition.known ? null : { v, kind: 'expedition', name, seed, difficulty, board: expedition.board, tape };
     return daily ? { v, kind: 'daily', name, day: daily, tape } : { v, kind: 'solo', name, seed, difficulty, tape };
   }
 

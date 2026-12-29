@@ -1,7 +1,4 @@
 .toplist { display: grid; gap: 14px; }
-.toplist .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.toplist .tabs button { flex: 1 1 auto; min-height: 40px; padding: 6px 12px; }
-.toplist [aria-pressed='true'] { border-color: var(--brass); color: var(--brass); }
 .toplist .list { min-height: 260px; }
 .toplist ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; counter-reset: place; }
 .toplist li { counter-increment: place; display: grid; grid-template-columns: 34px 1fr auto; gap: 0 8px; padding: 7px 10px; border-radius: 6px; background: #0003; font-variant-numeric: tabular-nums; }

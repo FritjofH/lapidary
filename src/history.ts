@@ -2,10 +2,11 @@ import { MEDALS, TESTS } from './data/balance';
 import { DIFFICULTIES, DIFFICULTY_ORDER, type Difficulty } from './data/difficulty';
 import { TOWERS } from './data/towers';
 import { KIND_INFO, WAVES } from './data/waves';
+import { modeOf, type Mode } from './mode';
 import type { GameState } from './sim/state';
 import { isTally, type Tally } from './sim/tally';
 
-const KEY = 'lapidary.history', MAX_GAMES = 300;
+const KEYS: Record<Mode, string> = { classic: 'lapidary.history', expedition: 'lapidary.history.expedition' }, MAX_GAMES = 300;
 
 /** `difficulty` and `tests` are missing on games from before they existed. `endless` is the wave reached after the win. */
 export interface Played { date: string; seed: number; won: boolean; wave: number; castle: number; kills: number; leaks: number; tally: Tally; difficulty?: Difficulty; tests?: number[]; testTimes?: (number | null)[]; endless?: number; daily?: string }
@@ -24,10 +25,10 @@ function isPlayed(v: unknown): v is Played {
   return [numbers, typeof g.won === 'boolean', !Number.isNaN(Date.parse(g.date)), isTally(g.tally), isLevel(g.difficulty), isScores(g.tests), isTimes(g.testTimes), g.endless === undefined || count(g.endless), g.daily === undefined || typeof g.daily === 'string'].every(Boolean);
 }
 
-/** Every finished game on this device, oldest first. */
-export function history(): Played[] {
+/** Every finished game on this device, oldest first. Games on other boards are kept apart, because they cannot be compared. */
+export function history(mode: Mode = 'classic'): Played[] {
   try {
-    const list: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    const list: unknown = JSON.parse(localStorage.getItem(KEYS[mode]) ?? '[]');
     return Array.isArray(list) ? list.filter(isPlayed) : [];
   } catch { return []; }
 }
@@ -35,8 +36,8 @@ export function history(): Played[] {
 type Finished = Pick<Played, 'seed' | 'wave' | 'kills'>;
 const sameGame = (a: Finished, b: Finished) => a.seed === b.seed && a.wave === b.wave && a.kills === b.kills;
 
-function store(list: Played[]) {
-  try { localStorage.setItem(KEY, JSON.stringify(list.slice(-MAX_GAMES))); } catch { /* Blocked or full: this game is not counted. */ }
+function store(mode: Mode, list: Played[]) {
+  try { localStorage.setItem(KEYS[mode], JSON.stringify(list.slice(-MAX_GAMES))); } catch { /* Blocked or full: this game is not counted. */ }
 }
 
 /** Safe to call again for the same finished game: it is counted once. An endless game adds to the win it began with. */
@@ -47,9 +48,9 @@ export function remember(s: GameState): void {
     castle: s.castle, kills: s.kills, leaks: s.leaks, tally: { ...s.tally, damage }, difficulty: s.difficulty, tests: s.tests, testTimes: s.testTimes,
     ...(s.daily !== null && { daily: s.daily }),
   };
-  const list = history();
-  if (s.endless) store(goneOn(list, game, s.wave));
-  else if (!list.some((g) => sameGame(g, game))) store([...list, game]);
+  const mode = modeOf(s), list = history(mode);
+  if (s.endless) store(mode, goneOn(list, game, s.wave));
+  else if (!list.some((g) => sameGame(g, game))) store(mode, [...list, game]);
 }
 
 /** The latest win with a seed. A daily game can be won more than once. */
@@ -90,8 +91,8 @@ export function bestTests(games: Played[]): BestTest[] {
 export interface TestResult extends Try { best: boolean }
 
 /** This finished game's scores. Call it after `remember`: the game is then the last one stored, and is not compared with itself. */
-export function testResults(s: Pick<GameState, 'seed' | 'wave' | 'kills' | 'tests' | 'testTimes'>): TestResult[] {
-  const games = history(), last = games.at(-1), stored = last !== undefined && sameGame(last, s);
+export function testResults(s: Pick<GameState, 'seed' | 'wave' | 'kills' | 'tests' | 'testTimes' | 'expedition'>): TestResult[] {
+  const games = history(modeOf(s)), last = games.at(-1), stored = last !== undefined && sameGame(last, s);
   const before = bestTests(games.slice(0, -1));
   return s.tests.map((score, i) => {
     const now = { wave: TESTS[i], score, time: s.testTimes[i] ?? undefined }, old = before.find((b) => b.wave === now.wave);

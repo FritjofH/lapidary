@@ -1,12 +1,12 @@
 import { ARMOR_NAMES, FINAL_COATS, type ArmorType } from '../data/armor';
 import { CASTLE_HP } from '../data/balance';
-import type { Difficulty } from '../data/difficulty';
 import { PACKS } from '../data/raids';
-import { extraAfter, GILDED, isWild, KIND_INFO, waveFor, type Wave } from '../data/waves';
+import { GILDED, isWild, KIND_INFO, type Wave } from '../data/waves';
 import { changeSettings, settings } from '../settings';
 import { armorFactor } from '../sim/combat';
 import type { Game } from '../sim/game';
 import { raidsFor } from '../sim/raids';
+import { extraIn, waveIn } from '../sim/relics';
 import type { GameState } from '../sim/state';
 import { packName } from './raidPanel';
 import { players } from '../sim/seats';
@@ -38,8 +38,8 @@ export function facts(w: Wave): Fact[] {
 export interface Coming { n: number; wave: Wave; then: Wave | null }
 
 /** The waves after this one, and the fight that follows a wave at once. */
-export const comingUp = (n: number, difficulty: Difficulty, team = 1): Coming[] =>
-  Array.from({ length: AHEAD }, (_, i) => n + 1 + i).map((m) => ({ n: m, wave: waveFor(m, difficulty, team), then: extraAfter(m, difficulty, team) }));
+export const comingUp = (s: GameState): Coming[] =>
+  Array.from({ length: AHEAD }, (_, i) => s.wave + 1 + i).map((n) => ({ n, wave: waveIn(s, n, players(s)), then: extraIn(s, n, players(s)) }));
 
 const extraName = ({ kind }: Wave) => (kind === 'test' ? 'a test' : KIND_INFO[kind].name);
 const wildMark = ({ kind }: Wave, size: number) => isWild(kind) && mark(kind, size);
@@ -69,6 +69,9 @@ export function waveProgress({ testing, extra, wave, combat, state }: Game): str
   return state.phase === 'wave' ? `${combat?.remaining ?? 0} of ${combat?.size ?? wave.count} left` : `${wave.count} × ${fmt(wave.hp)} HP${attackers(state)}`;
 }
 
+/** Changes whenever the panel has to be drawn again. */
+const lookOf = ({ state: s, wave }: Game, coats: readonly ArmorType[], packs: readonly string[]) => [s.seed, s.wave, s.difficulty, wave.kind, ...coats, ...packs, ...(s.expedition?.relics ?? [])].join();
+
 /** Folds out under the name of the wave. */
 export class WaveInfo {
   readonly root = h('aside', { class: 'foe panel', id: 'wave-info', 'aria-label': 'About this wave', hidden: true });
@@ -90,10 +93,10 @@ export class WaveInfo {
     if (this.toggle?.ariaExpanded !== String(open)) this.toggle?.setAttribute('aria-expanded', String(open));
     if (!open) return;
     const { wave } = game, coats = coatsNow(game, wave), packs = s.phase === 'wave' ? [] : raidsFor(s).map((r) => r.pack);
-    const key = [s.seed, s.wave, s.difficulty, wave.kind, ...coats, ...packs].join();
+    const key = lookOf(game, coats, packs);
     if (key === this.drawn) return;
     this.drawn = key;
-    this.root.replaceChildren(...(game.testing ? this.aboutTest(wave) : this.about(wave, coats)), ...packs.map((pack) => h('p', { class: 'bad' }, `An attack brings ${packName(pack)}.`)), ...this.ahead(s.wave, s.difficulty, players(s)));
+    this.root.replaceChildren(...(game.testing ? this.aboutTest(wave) : this.about(wave, coats)), ...packs.map((pack) => h('p', { class: 'bad' }, `An attack brings ${packName(pack)}.`)), ...this.ahead(s));
   }
 
   private about(w: Wave, coats: readonly ArmorType[]) {
@@ -110,9 +113,9 @@ export class WaveInfo {
     return [h('h3', {}, KIND_INFO.test.name), h('p', {}, KIND_INFO.test.hint), h('p', {}, `It has ${num(w.hp)} health and ${num(w.armor)} armour. ${ARMOR_NAMES.stone} treats all attack types alike.`)];
   }
 
-  private ahead(n: number, difficulty: Difficulty, team: number) {
+  private ahead(s: GameState) {
     return [
-      h('h4', {}, `Next ${plural(AHEAD, 'wave', 'waves')}`), h('ul', { class: 'ahead' }, ...comingUp(n, difficulty, team).map(comingRow)),
+      h('h4', {}, `Next ${plural(AHEAD, 'wave', 'waves')}`), h('ul', { class: 'ahead' }, ...comingUp(s).map(comingRow)),
       h('button', { onclick: this.openBestiary }, 'Open the bestiary'),
     ];
   }

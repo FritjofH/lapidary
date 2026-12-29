@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { LEVEL_COST, SIZE } from '../src/data/balance';
-import { RELIC_IDS, RELICS, type RelicId } from '../src/data/relics';
+import { RELIC_IDS, RELICS, ROUGH_FROM, type RelicId } from '../src/data/relics';
 import { GEM_TYPES, TOWERS } from '../src/data/towers';
 import { autoplayOn } from '../src/sim/autoplay';
 import { nextMazeCell } from '../src/sim/bot';
@@ -42,7 +42,7 @@ describe('Choosing a relic', () => {
   it('never comes in another game', () => expect(offerAfter(Game.begin(9, 'normal').state, 10)).toBeNull());
 
   it('brings every relic now and then', () => {
-    const s = start(), seen = new Set(Array.from({ length: 200 }, (_, seed) => offerAfter({ ...s, seed }, 10)!).flat());
+    const s = { ...start(), level: ROUGH_FROM }, seen = new Set(Array.from({ length: 200 }, (_, seed) => offerAfter({ ...s, seed }, 10)!).flat());
     expect(seen).toEqual(new Set(RELIC_IDS));
   });
 
@@ -156,7 +156,7 @@ describe('Relics', () => {
     expect(game.dispatch({ type: 'upgradeOdds' })).not.toBeNull();
     const top = start();
     top.level = LEVEL_COST.length + 1;
-    for (let seed = 0; seed < 100; seed++) expect(offerAfter({ ...top, seed }, 10)).not.toContain('rough');
+    for (let seed = 0; seed < 100; seed++) for (const level of [top.level, ROUGH_FROM - 1]) expect(offerAfter({ ...top, level, seed }, 10)).not.toContain('rough');
   });
 
   it('Alchemist’s Pact: stronger magic, weaker hits', () => {

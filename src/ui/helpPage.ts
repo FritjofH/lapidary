@@ -4,6 +4,7 @@ import {
   wishCost, type Point,
 } from '../data/balance';
 import { RAIDS } from '../data/raids';
+import { RELIC_CHOICES, RELIC_IDS, RELIC_WAVES, RELICS } from '../data/relics';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from '../data/difficulty';
 import { isRare, SLATE_GAP, SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
 import { GEM_NAMES, GEM_TYPES, QUALITY_NAMES, RECIPES, TOWERS, type GemType } from '../data/towers';
@@ -16,6 +17,7 @@ import { h, markup, openPage } from './dom';
 import './helpPage.css';
 import { towerIcon } from './icons';
 import { medalTable } from './medals';
+import { relicIcon } from './relicPanel';
 
 type Content = Parameters<typeof h>[2];
 
@@ -252,6 +254,19 @@ function daily() {
     p('One game a day has the same gems, in the same order, for everyone who plays it. It is always on Normal. You can try it as often as you like; the list on its page shows your first try of each day.'));
 }
 
+function expedition() {
+  return section('Expedition',
+    p('A game alone on a board that nobody has seen before. Entrance, checkpoints and vault lie in new places, and rocks and ponds are in the way. Nothing can be built on them, creatures walk round them, and only wasps cross them.'),
+    p(`After waves ${RELIC_WAVES.slice(0, -1).join(', ')} and ${RELIC_WAVES.at(-1)} you choose one of ${RELIC_CHOICES} relics, before you place the next gems. A relic gives something and takes something, for the rest of the game:`),
+    h('ul', { class: 'relic-list' }, ...RELIC_IDS.map((id) => h('li', {}, relicIcon(id, 24), h('div', {}, h('b', {}, RELICS[id].name), h('span', { class: 'gives' }, RELICS[id].gives), h('span', { class: 'takes' }, RELICS[id].costs))))),
+    p('Expeditions have a toplist and statistics of their own. After one you can play the same board again with new gems, but that game is not on the toplist.'));
+}
+
+function marking() {
+  return section('Plan for a recipe',
+    p('Press Mark beside a recipe in the recipe book. From then on its gems stand out in pink: on the cards, on the board, and among the things to wish for. If it needs another special tower, the gems for that one are marked too. The panel beside the board shows what is still missing.'));
+}
+
 function endless() {
   return section('Endless mode',
     p(`After a win you can keep going with the same maze. Every wave is tougher than the last, and ${KIND_INFO.final.name} is back in wave ${FINAL_EVERY * Math.ceil((WAVES.length + 1) / FINAL_EVERY)} and every ${FINAL_EVERY} waves after that. The win stays yours, and Statistics keeps your longest run.`));
@@ -262,7 +277,7 @@ export function openHelp(onGuide?: () => void): () => void {
   // Focusable, so that the keyboard can scroll it.
   const page = h('div', { class: 'help', role: 'region', 'aria-label': 'Rules', tabindex: 0 },
     onGuide && h('button', { class: 'primary', onclick: () => { close(); onGuide(); } }, 'Play a game with hints'),
-    goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), killBonuses(), mvp(), special(), armourTypes(), damageTests(), endless(), daily(), together(), gems(),
+    goal(), difficulty(), round(), merging(), recipes(), marking(), maze(), odds(), goldUses(), slates(), killBonuses(), mvp(), special(), armourTypes(), damageTests(), endless(), expedition(), daily(), together(), gems(),
     h('p', { class: 'dim' }, 'Lapidary is made with free art, typefaces and code: ', h('a', { href: `${import.meta.env.BASE_URL}licenses.txt`, target: '_blank' }, 'credits and licences'), '.'));
   const close = openPage('How to play', page, { width: '800px' });
   return close;

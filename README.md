@@ -14,6 +14,7 @@ A gem tower defence for the browser, after Gem TD. Place five random gems, keep 
 - `npm run balance -- 40 planner` plays 40 full games with the bot and prints a table per wave. `naive` is a bot that ignores recipes.
 - `npx vite-node tools/levels.ts 1 20 expert` shows how far a bot gets on each difficulty. `expert` also lays slates and repairs the vault.
 - `npx vite-node tools/endless.ts 1 20` shows how long winners last in endless mode.
+- `npx vite-node tools/expedition.ts random 1 20` lets bots play expeditions, with random boards and relics.
 - `npx vite-node tools/capacity.ts planner 1 4` measures how much creep HP a defence can take on each wave. `HP_ANCHORS` in `src/data/waves.ts` is fitted to it.
 - `/?bot=planner&speed=16&seed=3&stop=20` lets the bot play through the real interface up to wave 20.
 - `lapidary.check()` in the browser console lists broken game rules; it should be empty.

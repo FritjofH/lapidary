@@ -1,10 +1,11 @@
 import './hud.css';
-import { KILL_BONUS, killBonus, MAX_MVP, ODDS, swapCost } from '../data/balance';
+import { KILL_BONUS, killBonus, MAX_MVP, MAX_QUALITY, ODDS, swapCost } from '../data/balance';
 import { SLATES } from '../data/slates';
 import { TOWERS } from '../data/towers';
 import type { Laying } from '../preview';
 import { buildFighters, type Creep } from '../sim/combat';
 import type { Game } from '../sim/game';
+import { killBonusIn, perksOf } from '../sim/relics';
 import { canWish, isBuilding, levelCost } from '../sim/round';
 import { STONE, type GameState, type Slate, type Tower } from '../sim/state';
 import { cellIndex, pathLength } from '../sim/grid';
@@ -16,7 +17,9 @@ import { short as fmt } from './format';
 import { towerIcon } from './icons';
 import { Meter } from './meter';
 import { FoePanel } from './foePanel';
-import { recipesUsing } from './recipeModel';
+import { PlanPanel } from './planPanel';
+import { markedRecipe, recipesUsing } from './recipeModel';
+import { RelicPanel } from './relicPanel';
 import { waveProgress, WaveInfo, waveName } from './waveInfo';
 
 export interface HudActions extends Omit<DockActions, 'wish'> {
@@ -24,6 +27,8 @@ export interface HudActions extends Omit<DockActions, 'wish'> {
   togglePause(): void;
   toggleBook(): void;
   showUsing(kind: string): void;
+  /** Another recipe was marked, or none. */
+  marked(): void;
   menu(): void;
   bestiary(): void;
   /** The next click picks the tower that trades places with this one. */
@@ -41,7 +46,7 @@ const aimed = ({ laying, swapping }: HudModel) => laying?.moving?.id ?? swapping
 function panelKey(m: HudModel): string {
   const { game: { state: s }, selected, stone } = m;
   const affordable = s.gold >= (levelCost(s) ?? Infinity), stones = s.cells.filter((c) => c === STONE).length;
-  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates, s.seats?.[s.at!].go], aimed(m), selected, stone, stones, s.slates.length, s.swaps, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp, killBonus(t.kills)])]);
+  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates, s.seats?.[s.at!].go], aimed(m), selected, stone, stones, s.slates.length, s.swaps, s.expedition, markedRecipe(), s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp, killBonus(t.kills)])]);
 }
 
 /** The head of a panel about something on the board. */
@@ -53,7 +58,7 @@ const choiceButton = (c: Choice, run: () => void) =>
 
 function statCell(name: string, base: number, now: number, text = fmt) {
   const boosted = base > 0 && Math.abs(now - base) > 0.01;
-  return h('div', {}, h('dt', {}, name), h('dd', {}, base === 0 ? '–' : text(now), ' ', boosted && h('em', {}, `from ${text(base)}`)));
+  return h('div', {}, h('dt', {}, name), h('dd', {}, base === 0 ? '–' : text(now), ' ', boosted && h('em', { class: now < base && 'less' }, `from ${text(base)}`)));
 }
 
 export class Hud {
@@ -73,6 +78,8 @@ export class Hud {
   private readonly info = h('aside', { class: 'info panel', 'aria-label': 'Selection' });
   private readonly foe: FoePanel;
   private readonly meter: Meter;
+  private readonly plan: PlanPanel;
+  private readonly relics = new RelicPanel();
   private readonly waveInfo: WaveInfo;
   private toastTimer = 0;
   private toastBox: HTMLElement | null = null;
@@ -87,7 +94,8 @@ export class Hud {
     this.waveInfo = new WaveInfo(() => on.bestiary());
     this.meter = new Meter((id) => on.select(id));
     this.foe = new FoePanel(() => on.select(null));
-    this.side.append(this.info, this.foe.root, this.meter.root);
+    this.plan = new PlanPanel({ select: (id) => on.select(id), openBook: () => on.toggleBook(), marked: () => on.marked() });
+    this.side.append(this.info, this.foe.root, this.plan.root, this.relics.root, this.meter.root);
     this.root.append(
       h('div', { class: 'hud' },
         h('div', { class: 'group' },
@@ -112,6 +120,8 @@ export class Hud {
     this.drawn = '';
   }
 
+  pointAtRelic(i: number) { this.dock.pointAtRelic(i); }
+
   toast(text: string, tone: 'bad' | 'gold' | 'plain' = 'plain') {
     this.toastBox?.remove();
     clearTimeout(this.toastTimer);
@@ -131,6 +141,8 @@ export class Hud {
       this.drawOdds(m.game.state);
       this.dock.draw(m.game.state, m.selected);
       this.drawInfo(m);
+      this.plan.update(m.game.state);
+      this.relics.update(m.game.state);
     }
     this.foe.update(m.foe);
     this.meter.update(m.game, m.selected);
@@ -157,14 +169,14 @@ export class Hud {
   }
 
   private drawOdds(s: GameState) {
-    const cost = levelCost(s), row = ODDS[s.level - 1];
+    const cost = levelCost(s), row = placed(s, ODDS[s.level - 1]), best = perksOf(s).odds ? 'Best odds' : 'Kept by a relic';
     this.odds.replaceChildren(
       h('span', { class: 'bars', 'aria-hidden': 'true' }, ...row.map((p) => h('i', { style: `height:${Math.max(3, p)}%` }))),
-      h('span', {}, `Odds ${s.level} `, cost !== null && h('kbd', {}, 'U'), h('small', {}, cost === null ? 'Best odds' : `Upgrade for ${cost} gold`)));
+      h('span', {}, `Odds ${s.level} `, cost !== null && h('kbd', {}, 'U'), h('small', {}, cost === null ? best : `Upgrade for ${cost} gold`)));
     this.odds.classList.toggle('ready', cost !== null && s.gold >= cost);
     const names = ['Chipped', 'Flawed', 'Normal', 'Flawless', 'Perfect'];
     const list = (r: readonly number[]) => r.map((p, i) => (p ? `${names[i]} ${p}%` : '')).filter(Boolean).join(', ');
-    this.odds.title = `Now: ${list(row)}${cost === null ? '' : `\nNext: ${list(ODDS[s.level])}`}`;
+    this.odds.title = `Now: ${list(row)}${cost === null ? '' : `\nNext: ${list(placed(s, ODDS[s.level]))}`}`;
     this.odds.setAttribute('aria-label', `Gem odds level ${s.level}. ${this.odds.title}`);
   }
 
@@ -194,15 +206,15 @@ export class Hud {
   }
 
   private drawTower(s: GameState, t: Tower, isSwapping: boolean) {
-    const def = TOWERS[t.kind], f = buildFighters(s.towers, s.slates).find((o) => o.tower === t)!, attacks = def.damage > 0 ? 1 : 0;
+    const def = TOWERS[t.kind], f = buildFighters(s.towers, s.slates, perksOf(s)).find((o) => o.tower === t)!, attacks = def.damage > 0 ? 1 : 0;
     this.info.replaceChildren(
       panelHead(t.kind, def.name, () => this.on.select(null)),
       h('dl', {}, statCell('Damage', def.damage, f.damage), statCell('Attacks/s', attacks / def.rate, 1 / f.interval, (n) => n.toFixed(1)), statCell('Range', attacks * def.range, f.range, (n) => (n > 30 ? 'All' : n.toFixed(1)))),
       h('ul', {}, ...[attacks && attackLine(t.kind), ...describeTower(t.kind)].map((line) => line && h('li', {}, line))),
-      ...(t.fresh ? [] : [recordList(t)]),
+      ...(t.fresh ? [] : [recordList(s, t)]),
       h('div', { class: 'actions' },
         ...choices(s, t).map((c) => choiceButton(c, () => this.on.send(c.command))),
-        !t.fresh && isBuilding(s) && this.swapButton(s, t, isSwapping),
+        this.swapButton(s, t, isSwapping),
         this.usesButton(t.kind)));
   }
 
@@ -212,15 +224,22 @@ export class Hud {
   }
 
   private swapButton(s: GameState, t: Tower, isSwapping: boolean) {
+    if (![!t.fresh, isBuilding(s), perksOf(s).swap].every(Boolean)) return false;
     const cost = swapCost(s.swaps);
     return h('button', { disabled: s.gold < cost || s.towers.filter((o) => !o.fresh).length < 2, title: 'Trade places with another tower', onclick: () => this.on.swap(t.id) }, h('span', {}, isSwapping ? 'Cancel swap' : `Swap · ${cost} gold`), h('kbd', {}, 'R'));
   }
 }
 
-const killTitle = `Every ${KILL_BONUS.every} kills add ${KILL_BONUS.amount * 100}% damage from the next wave on, up to ${KILL_BONUS.most * 100}%.`;
+/** The odds of a level by quality, as they turn out when a relic makes every gem better. */
+function placed(s: GameState, row: readonly number[]): number[] {
+  const { quality } = perksOf(s), now = row.map(() => 0);
+  row.forEach((p, i) => { now[Math.min(MAX_QUALITY - 2, i + quality)] += p; });
+  return now;
+}
 
-function recordList(t: Tower) {
-  const bonus = killBonus(t.kills);
+function recordList(s: GameState, t: Tower) {
+  const bonus = killBonusIn(s, t.kills), share = (part: number) => Math.round(part * perksOf(s).kills * 100);
+  const killTitle = `Every ${KILL_BONUS.every} kills add ${share(KILL_BONUS.amount)}% damage from the next wave on, up to ${share(KILL_BONUS.most)}%.`;
   return h('dl', {}, h('div', { title: killTitle }, h('dt', {}, 'Kills'), h('dd', {}, h('span', { 'data-kills': '' }), bonus > 0 && h('em', {}, ` +${Math.round(bonus * 100)}%`))), h('div', {}, h('dt', {}, 'Dealt'), h('dd', { 'data-damage': '' })),
     h('div', { title: `Best damage in a wave gives a stack: +10% damage. At ${MAX_MVP} it also strengthens its neighbours.` }, h('dt', {}, 'MVP'), h('dd', {}, `${t.mvp} of ${MAX_MVP}`)));
 }

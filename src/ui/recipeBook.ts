@@ -4,7 +4,7 @@ import type { GameState } from '../sim/state';
 import { describeTower } from './describe';
 import { h, markup } from './dom';
 import { towerIcon } from './icons';
-import { isHidden, rankRecipes, recipeName, recipesUsing, secretHint, type RankedRecipe, type RecipeFilter, type RecipePart } from './recipeModel';
+import { isHidden, markedRecipe, markRecipe, rankRecipes, recipeName, recipesUsing, secretHint, type RankedRecipe, type RecipeFilter, type RecipePart } from './recipeModel';
 
 const FILTERS: [RecipeFilter, string][] = [['all', 'All'], ['close', 'Almost there'], ['started', 'Started']];
 const EMPTY: Record<RecipeFilter, string> = {
@@ -24,7 +24,7 @@ function statusText(r: RankedRecipe): string {
   return `${r.missing} missing, counting ${source}`;
 }
 
-export function createRecipeBook(options: { state: () => GameState; onSelect: (towerId: number) => void }) {
+export function createRecipeBook(options: { state: () => GameState; onSelect: (towerId: number) => void; /** Another recipe was marked, or none. */ onMark: () => void }) {
   let filter: RecipeFilter = 'all';
   let using: string | null = null;
   let drawn = '';
@@ -85,12 +85,17 @@ export function createRecipeBook(options: { state: () => GameState; onSelect: (t
     const open = expanded.has(r.recipe);
     const flip = () => { if (!expanded.delete(r.recipe)) expanded.add(r.recipe); draw(); };
     return h('li', { class: `recipe ${r.missing === 0 ? 'ready' : ''} ${r.hidden ? 'secret' : ''}` },
-      h('button', { class: 'head', 'data-key': `row-${r.recipe}`, 'aria-expanded': String(open), onclick: flip },
+      h('div', { class: 'top' }, h('button', { class: 'head', 'data-key': `row-${r.recipe}`, 'aria-expanded': String(open), onclick: flip },
         r.hidden ? h('span', { class: 'unknown', 'aria-hidden': 'true' }, '?') : icon(r.out, 36),
         h('span', { class: 'name' }, recipeName(r.out), h('small', {}, statusText(r))),
-        h('span', { class: 'arrow', 'aria-hidden': 'true' }, open ? '▴' : '▾')),
+        h('span', { class: 'arrow', 'aria-hidden': 'true' }, open ? '▴' : '▾')), !r.hidden && markButton(r)),
       !r.hidden && h('ul', { class: 'parts', 'aria-label': 'Parts' }, ...r.parts.map((p, i) => h('li', {}, part(p, `part-${r.recipe}-${i}`)))),
       open && (r.hidden ? h('div', { class: 'more' }, h('p', {}, secretHint(r.out))) : details(r)));
+  }
+
+  function markButton({ recipe, out }: RankedRecipe) {
+    const on = markedRecipe() === recipe, flip = () => { markRecipe(on ? null : recipe); options.onMark(); draw(); };
+    return h('button', { class: 'mark', 'data-key': `mark-${recipe}`, 'aria-pressed': String(on), 'aria-label': `Mark ${TOWERS[out].name}`, title: on ? 'Stop marking its gems' : 'Mark its gems, on the cards and on the board', onclick: flip }, on ? 'Marked' : 'Mark');
   }
 
   function part({ kind, towerId }: RecipePart, key: string) {

@@ -1,0 +1,26 @@
+.relic-icon { flex: none; color: var(--brass); }
+.relic-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 8px; }
+.relic { display: flex; flex-direction: column; gap: 7px; padding: 12px; text-align: left; font-size: 14px; font-weight: 500; line-height: 1.3; }
+button.relic { background: var(--panel); }
+.relic .top { display: flex; align-items: center; gap: 8px; }
+.relic .top b { flex: 1; font: 400 18px/1.15 var(--display); }
+.relic:hover, .relic:focus { border-color: var(--brass); }
+.gives::before, .takes::before { display: inline-block; width: 1.1em; font-weight: 700; }
+.gives { color: var(--good); }
+.gives::before { content: '+'; }
+.takes { color: var(--bad); }
+.takes::before { content: '−'; }
+.relics { flex: none; padding: 8px 12px; }
+.relics summary { display: flex; align-items: center; gap: 8px; cursor: var(--cursor-use, pointer); font: 400 17px/1.2 var(--display); }
+.relics summary span { flex: 1; }
+.relic-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.3; }
+.relics .relic-list { margin-top: 10px; }
+.relic-list li { display: flex; gap: 10px; }
+.relic-list li span { display: block; }
+@media (max-width: 720px) {
+  .relic-cards { grid-template-columns: 1fr; gap: 6px; width: calc(100vw - 16px); }
+  .relic { gap: 2px; padding: 8px 12px; font-size: 13px; }
+  .relic .top b { font-size: 16px; }
+  .relics[open] { overflow: auto; }
+}
+.end .relic-list { margin-top: 10px; }

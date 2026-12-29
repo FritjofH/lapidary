@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SIZE, WAYPOINTS } from '../data/balance';
+import { SIZE, WAYPOINTS, type Point } from '../data/balance';
 import { art } from './assets';
 import { brass } from './gemMeshes';
 import { hash } from './noise';
@@ -72,13 +72,10 @@ function vault() {
   return group;
 }
 
-/** Everything on the board that never moves. */
-export function buildBoard(): THREE.Group {
-  const board = new THREE.Group();
-  WAYPOINTS.forEach((w, i) => {
-    const mark = i === 0 ? burrow() : i === WAYPOINTS.length - 1 ? vault() : checkpoint(['I', 'II', 'III', 'IV', 'V'][i - 1]);
-    mark.position.copy(toWorld(w.x, w.y));
-    board.add(mark);
-  });
-  return board;
+/** Entrance, checkpoints and vault, in order. */
+export function buildMarks(): THREE.Group {
+  const last = WAYPOINTS.length - 1, marks = WAYPOINTS.map((_, i) => (i === 0 ? burrow() : i === last ? vault() : checkpoint(['I', 'II', 'III', 'IV', 'V'][i - 1])));
+  return new THREE.Group().add(...marks);
 }
+
+export const setMarks = ({ children }: THREE.Group, waypoints: readonly Point[]) => waypoints.forEach((w, i) => children[i].position.copy(toWorld(w.x, w.y)));

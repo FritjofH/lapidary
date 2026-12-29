@@ -9,7 +9,8 @@ import { as } from './seats';
 export interface WaveLog { wave: number; castle: number; leaks: number; seconds: number; level: number; pathLength: number }
 export interface GameLog { seed: number; won: boolean; wave: number; castle: number; waves: WaveLog[]; kinds: string[]; game: Game }
 
-const MAX_WAVE_SECONDS = 900;
+/** Far more than any wave takes. The Packrat can need some laps of a very long maze. */
+const MAX_WAVE_SECONDS = 3000;
 
 function check(game: Game, when: string) {
   const { seed, wave } = game.state, bad = brokenRules(game);

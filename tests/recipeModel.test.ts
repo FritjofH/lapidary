@@ -129,3 +129,50 @@ describe('recipesUsing', () => {
     expect(m.recipesUsing('kohinoor')).toEqual([]);
   });
 });
+
+describe('a marked recipe', () => {
+  const [first, second] = partsOf('silver');
+
+  it('marks the new gems that it still needs, and the kept ones it will use', () => {
+    const s = stateWith([first, 'Y5'], [second, first, 'Y4']);
+    m.markRecipe(recipeOf('silver'));
+    expect([...m.plannedTowers(s)]).toEqual([1, 3]);
+    expect(m.partsToFind(s).get(second)).toBe('silver');
+    expect(m.partsToFind(s).has(first)).toBe(false);
+  });
+
+  it('looks into the special towers that it needs', () => {
+    const big = RECIPES.findIndex((r) => !TOWERS[r.out].secret && r.in.includes('silver'));
+    m.markRecipe(big);
+    const open = m.partsToFind(stateWith([]));
+    for (const kind of partsOf('silver')) expect(open.has(kind), kind).toBe(true);
+    // Once Silver is there, its own gems do not matter any more, unless the recipe asks for them itself.
+    const later = m.partsToFind(stateWith(['silver']));
+    for (const [kind, out] of later) expect(out, kind).not.toBe('silver');
+  });
+
+  it('marks nothing without one', () => {
+    expect(m.markedRecipe()).toBeNull();
+    expect(m.plannedTowers(stateWith([first], [second])).size).toBe(0);
+    expect(m.partsToFind(stateWith([first])).size).toBe(0);
+  });
+
+  it('is remembered, and forgotten on request', async () => {
+    vi.stubGlobal('localStorage', { getItem: (k: string) => stored[k] ?? null, setItem: (k: string, v: string) => { stored[k] = v; }, removeItem: (k: string) => { delete stored[k]; } });
+    m.markRecipe(recipeOf('jade'));
+    await reload();
+    expect(m.markedRecipe()).toBe(recipeOf('jade'));
+    m.markRecipe(null);
+    await reload();
+    expect(m.markedRecipe()).toBeNull();
+  });
+
+  it('never gives a secret away', async () => {
+    const secret = RECIPES.find((r) => TOWERS[r.out].secret)!.out;
+    for (const text of [secret, 'nonsense', '']) {
+      stored['lapidary.marked'] = text;
+      await reload();
+      expect(m.markedRecipe(), text).toBeNull();
+    }
+  });
+});

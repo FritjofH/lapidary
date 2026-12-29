@@ -1,5 +1,5 @@
 import { CASTLE_HP, killBonus, LEVEL_COST } from '../data/balance';
-import { ADDS, PLAIN, RELIC_CHOICES, RELIC_IDS, RELIC_WAVES, RELICS, type Perks, type RelicId } from '../data/relics';
+import { ADDS, PLAIN, RELIC_CHOICES, RELIC_IDS, RELIC_WAVES, RELICS, ROUGH_FROM, type Perks, type RelicId } from '../data/relics';
 import { slateCost } from '../data/slates';
 import { GEM_TYPES, type GemType } from '../data/towers';
 import { extraAfter, waveFor, type Wave } from '../data/waves';
@@ -30,8 +30,8 @@ export function gemsLeft(s: GameState): readonly GemType[] {
   return lost.length > 0 ? GEM_TYPES.filter((g) => !lost.includes(g)) : GEM_TYPES;
 }
 
-/** Whether a relic would still do any good. */
-const isUseful = (s: GameState, id: RelicId) => id !== 'rough' || s.level <= LEVEL_COST.length;
+/** Whether a relic would do any good now. */
+const isUseful = (s: GameState, id: RelicId) => id !== 'rough' || (s.level >= ROUGH_FROM && s.level <= LEVEL_COST.length);
 
 /** What to choose from after a wave, or null when there is nothing to choose. */
 export function offerAfter(s: GameState, wave: number): RelicId[] | null {

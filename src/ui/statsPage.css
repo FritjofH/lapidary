@@ -1,3 +1,4 @@
+.stats-page { display: grid; gap: 16px; }
 .end .columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .end .columns li { gap: 9px; font-size: 14px; }
 .end .records { margin-top: 12px; }

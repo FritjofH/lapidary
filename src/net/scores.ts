@@ -7,7 +7,7 @@ import type { GameState } from '../sim/state';
 import { Lockstep } from './lockstep';
 import { isDifficulty, isName, PROTOCOL, type Move, type Stamped } from './messages';
 
-export const LISTS = ['solo', 'daily', 'vs', 'coop'] as const;
+export const LISTS = ['solo', 'daily', 'vs', 'coop', 'expedition'] as const;
 export type List = (typeof LISTS)[number];
 export const isList = (v: unknown): v is List => (LISTS as readonly unknown[]).includes(v);
 
@@ -18,6 +18,7 @@ export interface Tape { ticks: number; moves: Taped[] }
 /** What a player sends in: never a score, only what they did. The server plays it again to see how it ended. */
 export type Entry =
   | { v: number; kind: 'solo'; name: string; seed: number; difficulty: Difficulty; tape: Tape }
+  | { v: number; kind: 'expedition'; name: string; seed: number; difficulty: Difficulty; board: number; tape: Tape }
   | { v: number; kind: 'daily'; name: string; day: string; tape: Tape }
   | { v: number; kind: 'vs'; code: string; key: string; tape: Tape }
   | { v: number; kind: 'coop'; code: string; key: string };
@@ -45,8 +46,10 @@ export const isTape = (v: unknown): v is Tape => isObject(v) && isCount(v.ticks,
 export const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v));
 
 const inRoom = (e: Fields) => isText(e.code) && isText(e.key);
+const isAlone = (e: Fields) => isName(e.name) && isCount(e.seed, 0xffffffff) && isDifficulty(e.difficulty) && isTape(e.tape);
 const PROPER: Record<List, (e: Fields) => boolean> = {
-  solo: (e) => isName(e.name) && isCount(e.seed, 0xffffffff) && isDifficulty(e.difficulty) && isTape(e.tape),
+  solo: isAlone,
+  expedition: (e) => isAlone(e) && isCount(e.board, 0xffffffff),
   daily: (e) => isName(e.name) && isDay(e.day) && isTape(e.tape),
   vs: (e) => inRoom(e) && isTape(e.tape),
   coop: inRoom,
@@ -81,6 +84,7 @@ export function judge(begin: () => Game, moves: readonly Stamped[], ticks: numbe
 }
 
 export const judgeAlone = (seed: number, difficulty: Difficulty, tape: Tape) => judge(() => Game.begin(seed, difficulty), asSent(tape), tape.ticks);
+export const judgeExpedition = (seed: number, difficulty: Difficulty, board: number, tape: Tape) => judge(() => Game.expedition(seed, difficulty, board), asSent(tape), tape.ticks);
 export function judgeDaily(day: string, tape: Tape) {
   return judge(() => { const game = Game.begin(dailySeed(day), 'normal'); game.state.daily = day; return game; }, asSent(tape), tape.ticks);
 }
