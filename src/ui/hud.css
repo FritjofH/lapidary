@@ -31,6 +31,8 @@ body:has(.book:not([hidden])) .dock { left: calc(50% + 196px); max-width: calc(1
 .card .top { display: flex; align-items: center; gap: 8px; line-height: 1.15; font-weight: 700; }
 .card p { font-size: 13px; line-height: 1.3; color: var(--dim); flex: 1; }
 .card p.want { color: var(--brass); flex: none; }
+.pick { display: flex; align-items: flex-end; gap: 8px; }
+.pick .about { display: none; }
 .card button { min-height: 36px; padding: 5px 8px; font-size: 14px; line-height: 1.15; display: flex; align-items: center; justify-content: center; gap: 6px; }
 button.special { border-color: var(--brass); color: var(--brass); }
 
@@ -73,7 +75,28 @@ button.special { border-color: var(--brass); color: var(--brass); }
   .info.fresh { display: none; }
   .side { left: 8px; right: 8px; width: auto; max-height: 40dvh; }
   .info { max-height: 34dvh; padding: 10px; }
-  .card { width: 142px; }
+  /* All gems side by side, with the text only for the one that is selected: the board needs the room. */
+  .hand, .pick { width: calc(100vw - 16px); }
+  .hand { gap: 4px; padding: 0; }
+  .card { flex: 1 1 0; width: auto; min-width: 0; padding: 5px 2px; }
+  .card.makes { border-color: var(--brass); }
+  .card .top { flex-direction: column; gap: 2px; text-align: center; font-size: 11px; font-weight: 600; }
+  .card > :not(.top) { display: none; }
+  .pick .about { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 10px; }
+  .pick .about p { flex: 1 0 100%; font-size: 13px; line-height: 1.25; color: var(--dim); }
+  .pick .about p.want { color: var(--brass); }
+  .pick .about b { flex: 1 0 100%; font: 400 16px/1.1 var(--display); }
+  .pick .about button { min-height: 40px; padding: 4px 12px; font-size: 14px; line-height: 1.15; display: flex; align-items: center; gap: 6px; }
+  .pick { position: relative; }
+  .pick .undo { position: absolute; right: 7px; top: 7px; min-height: 34px; padding: 2px 12px; font-size: 14px; }
+  .pick:has(.undo) .about { min-height: 48px; }
+  .pick:has(.undo) .about > :is(b, p:not(.want)) { padding-right: 70px; }
+  .dock kbd, .prompt .basics { display: none; }
+  .prompt b { font-size: 17px; }
+  .sockets { gap: 3px; }
+  .sockets span { width: 24px; height: 24px; }
+  .sockets svg { width: 18px; height: 18px; }
+  .dock { max-width: calc(100vw - 16px); }
   body:has(.book:not([hidden])) .dock { left: calc(50% + 196px); max-width: calc(100vw - 416px); }
 .actions kbd { margin-left: auto; }
 .prompt { padding: 8px 12px; gap: 10px; }

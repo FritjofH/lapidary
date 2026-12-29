@@ -6,7 +6,7 @@ import { extraAfter, GILDED, KIND_INFO, waveFor, type Wave } from '../data/waves
 import type { Laying } from '../preview';
 import type { Command } from '../sim/game';
 import { recipesFor } from '../sim/recipes';
-import { canWish, isBuilding, mergeResult } from '../sim/round';
+import { canUndo, canWish, isBuilding, mergeResult } from '../sim/round';
 import { gemsPerRound, isOwn, ownGems, players } from '../sim/seats';
 import { slateOffers } from '../sim/slates';
 import type { GameState, Tower, Wish } from '../sim/state';
@@ -41,7 +41,7 @@ function wishLine({ target, strength }: Wish) {
   return `You wished for ${wishName(target)}: ${share}${strength === MAX_WISH ? ', one quality better' : ''}.`;
 }
 
-const roundHint = ({ wish }: GameState) => (wish ? wishLine(wish) : 'Each one is random. You keep one; the rest turn to stone.');
+const roundHint = ({ wish }: GameState) => (wish ? h('small', {}, wishLine(wish)) : h('small', { class: 'basics' }, 'Each one is random. You keep one; the rest turn to stone.'));
 
 const priced = (label: string, cost: number) => [h('span', {}, label), h('small', { class: 'cost' }, `${cost} gold`)];
 
@@ -84,7 +84,7 @@ export class Dock {
     if (s.phase === 'place') {
       this.root.replaceChildren(...this.placePrompt(s, fresh));
     } else if (s.phase === 'choose') {
-      this.root.replaceChildren(h('div', { class: 'hand' }, ...fresh.map((t, i) => this.card(s, t, i, t.id === selected))));
+      this.root.replaceChildren(this.pick(s, fresh.find((t) => t.id === selected)), h('div', { class: 'hand' }, ...fresh.map((t, i) => this.card(s, t, i, t.id === selected))));
       this.root.querySelector('.hand')!.scrollLeft = scroll;
     } else if (s.phase === 'ready') {
       this.root.replaceChildren(...this.readyPrompt(s));
@@ -98,11 +98,22 @@ export class Dock {
       this.wishing && this.wishRow(s, cost),
       h('div', { class: 'prompt panel' },
         h('div', {}, h('b', {}, left === all ? `Place ${COUNTED[all]} gems` : `${left} more to place`),
-          h('small', {}, roundHint(s))),
+          roundHint(s)),
         h('div', { class: 'sockets' }, ...Array.from({ length: all }, (_, i) => h('span', { class: fresh[i] && 'full' }, fresh[i] && icon(fresh[i].kind, 26)))),
+        this.undoButton(s),
         this.wishButton(s, cost),
         this.repairButton(s)),
     ].filter((e) => e !== false);
+  }
+
+  private undoButton(s: GameState) {
+    return canUndo(s) && h('button', { class: 'undo', title: 'Take back the gem you placed last, and place it again. Once a round.', onclick: () => this.on.send({ type: 'undo' }) }, 'Undo ', h('kbd', {}, 'Del'));
+  }
+
+  /** Above the gems: a way back, and on a phone all about the selected gem, because the cards are too small for it there. */
+  private pick(s: GameState, t: Tower | undefined) {
+    const about = t ? [h('b', {}, TOWERS[t.kind].name), ...this.details(s, t, true)] : [h('p', {}, 'Tap a gem to see what it does.')];
+    return h('div', { class: 'pick' }, h('div', { class: 'about panel' }, ...about), this.undoButton(s));
   }
 
   private wishButton(s: GameState, cost: number) {
@@ -144,12 +155,20 @@ export class Dock {
   }
 
   private card(s: GameState, t: Tower, index: number, on: boolean) {
+    const special = choices(s, t).some((c) => c.kind);
+    return h('div', { class: `card panel ${on ? 'on' : ''} ${special ? 'makes' : ''}`, onclick: () => this.on.select(t.id) },
+      h('div', { class: 'top' }, icon(t.kind, 34), h('span', {}, TOWERS[t.kind].name, ' ', h('kbd', {}, String(index + 1)))),
+      ...this.details(s, t, on));
+  }
+
+  /** What a new gem does, and what can be done with it. */
+  private details(s: GameState, t: Tower, on: boolean) {
     const stop = (run: () => void) => (e: Event) => { e.stopPropagation(); run(); };
     const want = wanted(s, t.kind);
-    return h('div', { class: `card panel ${on ? 'on' : ''}`, onclick: () => this.on.select(t.id) },
-      h('div', { class: 'top' }, icon(t.kind, 34), h('span', {}, TOWERS[t.kind].name, ' ', h('kbd', {}, String(index + 1)))),
+    return [
       h('p', {}, describeTower(t.kind)[0] ?? 'Plain, heavy damage'),
       want && h('p', { class: 'want' }, want),
-      ...choices(s, t).filter((c) => on || !c.minor).map((c) => h('button', { class: c.special && 'special', onclick: stop(() => this.on.send(c.command)) }, c.kind && icon(c.kind, 20), h('span', {}, c.label), on && c.key && h('kbd', {}, c.key))));
+      ...choices(s, t).filter((c) => on || !c.minor).map((c) => h('button', { class: c.special && 'special', onclick: stop(() => this.on.send(c.command)) }, c.kind && icon(c.kind, 20), h('span', {}, c.label), on && c.key && h('kbd', {}, c.key))),
+    ];
   }
 }

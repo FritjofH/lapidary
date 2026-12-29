@@ -16,7 +16,7 @@ const SHAPES: { [K in Playable]: Record<Exclude<keyof Extract<Command, { type: K
   swap: { id, other: whole(-1, 1e9) }, slate: { slate: isSlate, x: cell, y: cell }, moveSlate: { id, x: cell, y: cell },
   wish: { target: (v) => isSlate(v) || (GEM_TYPES as readonly unknown[]).includes(v) },
   give: { seat: whole(0, 3), gold: whole(1, 1e6) },
-  upgradeOdds: {}, repair: {}, endless: {}, startWave: {},
+  undo: {}, upgradeOdds: {}, repair: {}, endless: {}, startWave: {},
 };
 
 /** Reads a move that came from another player's computer. Null for anything but a proper command, with nothing extra on it. */

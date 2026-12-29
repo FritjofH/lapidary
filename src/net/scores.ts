@@ -26,6 +26,12 @@ export interface Row { names: string; difficulty: Difficulty; won: boolean; wave
 /** `game` is the same for two reports of one game. */
 export interface Verdict { row: Omit<Row, 'names'>; game: string }
 
+/**
+ * Entries from this PROTOCOL on are still judged as they were played. Raise it to PROTOCOL whenever the same moves lead to another game (`tests/exact.test.ts` fails then),
+ * and only then: a game that began before an update would be refused.
+ */
+const SAME_RULES_SINCE = 2;
+
 /** Limits far beyond any real game, so that nobody can keep the server busy. */
 export const LONGEST_ENTRY = 400_000;
 const MOST_MOVES = 5000, MOST_TICKS = 600_000;
@@ -50,7 +56,7 @@ export function readEntry(text: string): Entry | null {
   if (text.length > LONGEST_ENTRY) return null;
   let e: unknown;
   try { e = JSON.parse(text); } catch { return null; }
-  return isObject(e) && e.v === PROTOCOL && isList(e.kind) && PROPER[e.kind](e) ? (e as unknown as Entry) : null;
+  return isObject(e) && isCount(e.v, PROTOCOL) && (e.v as number) >= SAME_RULES_SINCE && isList(e.kind) && PROPER[e.kind](e) ? (e as unknown as Entry) : null;
 }
 
 const asSent = ({ moves }: Tape): Stamped[] => moves.map(([tick, move], n) => ({ n, tick, seat: 0, move }));

@@ -64,6 +64,7 @@ const STATE_SHAPE: Record<string, Check> = {
   swaps: whole(0), feats: (v) => matches(v, FEATS_SHAPE), daily: (v) => v === null || (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v)),
   scraps: listOf((v) => typeof v === 'string' && Object.hasOwn(TOWERS, v) && TOWERS[v].gem !== undefined),
   wish: (v) => v === null || matches(v, WISH_SHAPE),
+  undone: (v) => v === undefined || matches(v, { wave: whole(1), kind: (k) => k === null || TOWER_SHAPE.kind(k) }),
 };
 
 const RESULT_SHAPE: Record<string, Check> = {

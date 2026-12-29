@@ -40,6 +40,9 @@ function rollGem(s: GameState): string {
   return kind;
 }
 
+/** The gem that was taken back this round and waits to be placed again. */
+const heldGem = (s: GameState) => (s.undone?.wave === s.wave ? s.undone.kind : null);
+
 /** Slates do not block the way, but nothing can be built on one. */
 export const canPlace = (s: GameState, x: number, y: number) => (s.slates.some((o) => o.x === x && o.y === y) ? 'occupied' : canBuild(s.cells, x, y));
 
@@ -48,12 +51,32 @@ export function place(s: GameState, { x, y }: Point): Outcome {
   const error = canPlace(s, x, y);
   if (error) return BUILD_ERRORS[error];
   const tower: Tower = {
-    id: s.nextId++, x, y, kind: rollGem(s), fresh: true, mvp: 0, kills: 0, waveDamage: 0, totalDamage: 0, cooldown: 0,
+    id: s.nextId++, x, y, kind: heldGem(s) ?? rollGem(s), fresh: true, mvp: 0, kills: 0, waveDamage: 0, totalDamage: 0, cooldown: 0,
   };
+  if (s.undone) s.undone.kind = null;
   if (s.seats) tower.owner = s.at;
   s.towers.push(tower);
   s.cells[cellIndex(x, y)] = tower.id;
   if (ownGems(s).length === gemsPerRound(s)) s.phase = 'choose';
+  return null;
+}
+
+function undoRefusal(s: GameState): Outcome {
+  const placing = s.phase === 'place' || s.phase === 'choose';
+  if (!placing || ownGems(s).length === 0) return 'There is no new gem to take back.';
+  return s.undone?.wave === s.wave ? 'You can take back one gem a round.' : null;
+}
+export const canUndo = (s: GameState) => undoRefusal(s) === null;
+
+/** Takes back the gem placed last. The same gem is placed again, so that nobody can ask for a better one. Once a round, or players would look at every gem before they choose its cell. */
+export function undo(s: GameState): Outcome {
+  const refused = undoRefusal(s);
+  if (refused) return refused;
+  const { id, x, y, kind } = ownGems(s).at(-1)!;
+  s.towers = s.towers.filter((t) => t.id !== id);
+  s.cells[cellIndex(x, y)] = 0;
+  s.undone = { wave: s.wave, kind };
+  s.phase = 'place';
   return null;
 }
 
@@ -145,7 +168,7 @@ function pay(s: GameState, cost: number): Outcome {
   return null;
 }
 
-export const canWish = (s: GameState) => s.phase === 'place' && (s.wish?.strength ?? 0) < MAX_WISH && ownGems(s).length === 0;
+export const canWish = (s: GameState) => s.phase === 'place' && (s.wish?.strength ?? 0) < MAX_WISH && ownGems(s).length === 0 && heldGem(s) === null;
 
 function wishRefusal(s: GameState, target: GemType | SlateKind): Outcome {
   if (s.wish?.strength === MAX_WISH) return 'This wish cannot get stronger.';

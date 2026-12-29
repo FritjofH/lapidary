@@ -20,7 +20,7 @@ export const gemsPerRound = (s: GameState) => GEMS_PER_ROUND[players(s) - 1];
 export const isOwn = (s: GameState, t: Tower) => t.fresh && (t.owner ?? 0) === (s.at ?? 0);
 export const ownGems = (s: GameState) => s.towers.filter((t) => isOwn(s, t));
 
-const put = ({ phase, scraps, wish, gold, level }: GameState): Omit<Seat, 'go' | 'left'> => ({ phase, scraps, wish, gold, level });
+const put = ({ phase, scraps, wish, gold, level, undone }: GameState): Omit<Seat, 'go' | 'left'> => ({ phase, scraps, wish, gold, level, undone });
 
 /** Everybody's round, with that of the player who sits up to date. */
 export const allSeats = (s: GameState): Seat[] => (s.seats ?? []).map((seat, i) => (i === s.at ? { ...seat, ...put(s) } : seat));
@@ -29,8 +29,8 @@ export const allSeats = (s: GameState): Seat[] => (s.seats ?? []).map((seat, i) 
 export function sit(s: GameState, at: number) {
   if (!s.seats || at === s.at) return;
   Object.assign(s.seats[s.at!], put(s));
-  const { phase, scraps, wish, gold, level } = s.seats[at];
-  Object.assign(s, { at, phase, scraps, wish, gold, level });
+  const { phase, scraps, wish, gold, level, undone } = s.seats[at];
+  Object.assign(s, { at, phase, scraps, wish, gold, level, undone });
 }
 
 /** Does something in the name of a player, and then gives the place back. */

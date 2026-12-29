@@ -14,7 +14,7 @@ export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: s
   { action: 'combine', codes: ['KeyC'], label: 'C', text: 'Make a special tower' },
   { action: 'start', codes: ['Space'], label: 'Space', text: 'Start the wave' },
   { action: 'odds', codes: ['KeyU'], label: 'U', text: 'Upgrade the odds' },
-  { action: 'remove', codes: ['Delete', 'Backspace'], label: 'Del', text: 'Remove the selected stone' },
+  { action: 'remove', codes: ['Delete', 'Backspace'], label: 'Del', text: 'Remove the selected stone, or take back the last new gem' },
   { action: 'next', codes: ['KeyN'], label: 'N', text: 'Select the next tower' },
   { action: 'foe', codes: ['KeyJ'], label: 'J', text: 'Select the next creature' },
   { action: 'speed', codes: ['KeyF'], label: 'F', text: 'Change speed' },

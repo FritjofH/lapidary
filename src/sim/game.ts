@@ -8,7 +8,7 @@ import { Combat } from './combat';
 import { noteWave } from './feats';
 import { findRoute, Track } from './grid';
 import { raid, raided, takeRaids } from './raids';
-import { combine, downgrade, keep, merge, place, removeStone, repair, upgradeOdds, isBuilding, wish, type Outcome } from './round';
+import { combine, downgrade, keep, merge, place, removeStone, repair, undo, upgradeOdds, isBuilding, wish, type Outcome } from './round';
 import { as, clearScraps, earn, everyoneIsReady, finishRound, give, openSeats, players, setPhase, setReady, sit, sitsHere, standUp } from './seats';
 import { laySlate, moveSlate } from './slates';
 import { swap } from './swap';
@@ -16,6 +16,7 @@ import { newState, type GameState, type Tower } from './state';
 
 export type Command =
   | { type: 'place'; x: number; y: number }
+  | { type: 'undo' }
   | { type: 'keep'; id: number }
   | { type: 'merge'; id: number; count: 2 | 4 }
   | { type: 'combine'; id: number; recipe: number }
@@ -44,7 +45,7 @@ function goEndless(s: GameState): Outcome {
 }
 
 const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: Extract<Command, { type: K }>) => Outcome } = {
-  place,
+  place, undo,
   keep: (s, c) => keep(s, c.id),
   merge: (s, c) => merge(s, c.id, c.count),
   combine: (s, c) => combine(s, c.id, c.recipe),
@@ -60,6 +61,8 @@ const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: E
   give: (s, c) => give(s, c.seat, c.gold),
   raid, raided,
 };
+
+const CHANGES_ROUTE = new Set<Command['type']>(['place', 'undo', 'removeStone']);
 
 /** The whole game without any graphics. Everything a player does goes through `dispatch`. */
 export class Game {
@@ -87,7 +90,7 @@ export class Game {
 
   dispatch(c: Command): Outcome {
     const outcome = this.run(c);
-    if (c.type === 'place' || c.type === 'removeStone') this.routeCache = null;
+    if (CHANGES_ROUTE.has(c.type)) this.routeCache = null;
     return outcome;
   }
 

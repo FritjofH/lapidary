@@ -54,8 +54,10 @@ describe('scores', () => {
 describe('an entry', () => {
   const good = { v: PROTOCOL, kind: 'solo', name: 'Anna', seed: 7, difficulty: 'normal', tape: { ticks: 5, moves: [[0, { type: 'place', x: 1, y: 1 }]] } };
   it('is read when it is proper', () => expect(readEntry(JSON.stringify(good))).toEqual(good));
+  // A page can be older than the relay: a game may take an hour, and the relay can be updated meanwhile.
+  it('of a game that began before an update is read as long as the rules are the same', () => expect(readEntry(JSON.stringify({ ...good, v: 2 }))).toMatchObject({ seed: 7 }));
   it.each([
-    { v: 99 }, { kind: 'best' }, { kind: 'constructor' }, { name: 'x' }, { name: '<script>' }, { seed: -1 }, { seed: 1.5 }, { difficulty: 'toString' },
+    { v: 99 }, { v: 1 }, { v: '3' }, { v: 2.5 }, { kind: 'best' }, { kind: 'constructor' }, { name: 'x' }, { name: '<script>' }, { seed: -1 }, { seed: 1.5 }, { difficulty: 'toString' },
     { tape: { ticks: 1e12, moves: [] } }, { tape: { ticks: 1, moves: Array(5001).fill([0, { type: 'x' }]) } }, { tape: { ticks: 1, moves: [[0]] } }, { tape: null }, { kind: 'daily', day: 'today' },
   ])('is thrown away otherwise: %o', (change) => expect(readEntry(JSON.stringify({ ...good, ...change }))).toBeNull());
 });

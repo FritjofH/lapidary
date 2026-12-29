@@ -33,7 +33,7 @@ function goal() {
 function round() {
   return section('Each round',
     h('ol', {},
-      h('li', {}, b(`Place ${GEMS_PER_ROUND[0]} gems.`), ' You see what each one is only once it is down.'),
+      h('li', {}, b(`Place ${GEMS_PER_ROUND[0]} gems.`), ' You see what each one is only once it is down. Misclicked? Undo takes back the last one, once a round, and you place the same gem again.'),
       h('li', {}, b('Keep 1.'), ` The other ${GEMS_PER_ROUND[0] - 1} turn to stone. Stones do not attack, but they do block the way.`),
       h('li', {}, b('Fight the wave.'), ' Your kept gems attack by themselves. Every kill pays gold.')),
     p('Between waves you can remove a stone that is in your way, for free.'));

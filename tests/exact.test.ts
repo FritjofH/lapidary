@@ -20,7 +20,7 @@ describe('power', () => {
 it('hypot is the length of a line', () => expect([hypot(3, 4), hypot(-5, 12), hypot(0, 0)]).toEqual([5, 13, 0]));
 
 it('whole games end exactly as they always did', () => {
-  // A change here means that games of two versions cannot be played together. Raise PROTOCOL in `src/net/messages.ts`.
+  // A change here means that games of two versions cannot be played together. Raise PROTOCOL in `src/net/messages.ts`, and SAME_RULES_SINCE in `src/net/scores.ts` with it.
   const ends = DIFFICULTY_ORDER.map((d, i) => fingerprint(autoplay(i + 1, i % 2 ? 'expert' : 'planner', 30, d).game.state));
   expect(ends).toMatchInlineSnapshot(`
     [

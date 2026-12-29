@@ -28,11 +28,14 @@ export interface Tower {
 /** What the player hopes for this round: a gem type, or the gems for a slate. `strength` counts from 1. */
 export interface Wish { target: GemType | SlateKind; strength: number }
 
+/** The gem a player took back in a wave, until it is placed again. */
+export interface Undone { wave: number; kind: string | null }
+
 /** A trap on the path. It keeps the same counts as a tower. */
 export interface Slate extends Tower { kind: SlateKind; power: number }
 
 /** One player's part of a round, in a game together. */
-export interface Seat { phase: Phase; scraps: string[]; wish: Wish | null; gold: number; level: number; /** Ready for the wave. */ go: boolean; /** Gone for good. */ left: boolean }
+export interface Seat { phase: Phase; scraps: string[]; wish: Wish | null; gold: number; level: number; undone?: Undone; /** Ready for the wave. */ go: boolean; /** Gone for good. */ left: boolean }
 
 /** Plain data only: this is exactly what a save file holds. */
 export interface GameState {
@@ -61,6 +64,8 @@ export interface GameState {
   /** Gems of this round that turned to stone and can still become a slate. */
   scraps: string[];
   wish: Wish | null;
+  /** Missing until a gem is taken back. */
+  undone?: Undone;
   repairs: number;
   /** The game is won already, and goes on for as long as the vault holds. */
   endless: boolean;

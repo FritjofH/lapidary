@@ -54,7 +54,7 @@ import { openSettings } from './ui/settingsPage';
 import { openStats } from './ui/statsPage';
 
 const SPEEDS = [1, 2, 4];
-const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place', give: 'keep', raid: 'special', raided: 'boss' } as const;
+const COMMAND_SOUND = { place: 'place', undo: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place', give: 'keep', raid: 'special', raided: 'boss' } as const;
 
 const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
 
@@ -442,7 +442,7 @@ export class App {
     repair: () => this.send({ type: 'repair' }),
     swap: () => this.withSelected((t) => this.swapKey(t)),
     slate: () => this.slateKey(),
-    remove: () => { if (this.stone) this.send({ type: 'removeStone', ...this.stone }); },
+    remove: () => this.send(this.stone ? { type: 'removeStone', ...this.stone } : { type: 'undo' }),
     next: () => this.selectNext(),
     foe: () => this.selectNextFoe(),
     ping: () => this.pingKey(), raid: () => this.raidKey(),

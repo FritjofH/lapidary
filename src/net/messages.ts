@@ -3,7 +3,7 @@ import { DIFFICULTIES, type Difficulty } from '../data/difficulty';
 import { isPack, type PackId } from '../data/raids';
 
 /** Raise this when two versions can no longer play together: other messages, or other rules of the game. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 export const MOST_PLAYERS = 4;
 export const NAME = { shortest: 3, longest: 8 };
 
