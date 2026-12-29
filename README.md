@@ -1,6 +1,6 @@
 # Lapidary
 
-A gem tower defence for the browser, after Gem TD. Place five random gems, keep one, and the other four turn to stone and become your maze. Fifty waves.
+A gem tower defence for the browser, after Gem TD. Place five random gems, keep one, and the other four turn to stone and become your maze. Fifty waves, and then the last boss.
 
     npm install
     npm run dev        # play at the address it prints
@@ -26,9 +26,10 @@ Tower stats and recipes are based on the unofficial Dota 2 data at clementbera.g
 ## Rules in the data
 
 - `difficulty.ts`: four levels that change health, armour and speed. Games and saves from before they existed count as Normal.
-- `armor.ts`: each creature is weak to one attack type and resists another. This applies to hits only, not to poison, burn or lightning.
-- `slates.ts`: slates lie on the path and are made from two gems that a round left over.
-- `balance.ts`: the waves with a damage test after them, and what a wish, a downgrade and a repair cost.
+- `armor.ts`: six attack types against nine armour types. Each armour is weak to two attacks and resists two; stone treats all alike. It applies to all damage.
+- `slates.ts`: slates lie on the path and are made from two gems that a round left over, or three for the rare ones.
+- `waves.ts`: every seventh wave is gilded (tougher, more gold), and wave 51 is the last boss.
+- `balance.ts`: the waves with a damage test after them, the medals and their gold, and what a wish, a downgrade and a repair cost.
 
 ## Art
 

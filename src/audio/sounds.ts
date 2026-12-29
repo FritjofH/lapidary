@@ -2,7 +2,7 @@ import type { GemType } from '../data/towers';
 import { anyNote, between, type Instrument, note, type Tone } from './instrument';
 
 export type SoundName =
-  | 'place' | 'keep' | 'merge' | 'special' | 'refuse' | 'wave' | 'boss' | 'death' | 'fall'
+  | 'place' | 'keep' | 'merge' | 'special' | 'refuse' | 'wave' | 'boss' | 'death' | 'fall' | 'shed'
   | 'bolt' | 'leak' | 'mend' | 'win' | 'lose' | 'level' | 'click';
 
 const run = (i: Instrument, steps: number[], gap: number, tone: Tone) =>
@@ -38,6 +38,12 @@ export const SOUNDS: Record<SoundName, (i: Instrument) => void> = {
     i.thump(110, { at: 0.28, gain: 0.7, decay: 1.26 });
     i.grit(500, { gain: 0.9, decay: 1.7 }, 70);
     crumble(i, [1500, 700, 1100, 500, 850, 400, 600], 0.17, { at: 0.2, gain: 0.35, decay: 0.22 });
+  },
+  /** A coat of armour bursts. */
+  shed: (i) => {
+    i.thump(95, { gain: 0.9, decay: 0.8 });
+    crumble(i, [2400, 1300, 1900, 900, 600], 0.06, { gain: 0.5, decay: 0.14 });
+    i.grit(400, { at: 0.12, gain: 0.5, decay: 1 }, 90);
   },
   bolt: (i) => {
     crumble(i, [4200, 2600, 3400, 1800], 0.035, { gain: 0.35, decay: 0.055 });

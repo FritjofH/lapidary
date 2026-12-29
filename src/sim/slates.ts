@@ -17,7 +17,7 @@ export function slateOffers(s: GameState): SlateOffer[] {
   if (s.phase !== 'ready') return [];
   return SLATE_KINDS.flatMap((kind) => {
     const parts = SLATES[kind].gems.map((g) => bestScrap(s, g)).filter((k) => k !== undefined);
-    return parts.length < 2 ? [] : [{ kind, parts, power: parts.reduce((sum, k) => sum + gemOf(k).quality, 0) }];
+    return parts.length < SLATES[kind].gems.length ? [] : [{ kind, parts, power: parts.reduce((sum, k) => sum + gemOf(k).quality, 0) }];
   });
 }
 

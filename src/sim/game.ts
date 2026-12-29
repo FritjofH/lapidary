@@ -1,4 +1,4 @@
-import { CASTLE_HP, MAX_MVP, TESTS, type Point } from '../data/balance';
+import { CASTLE_HP, MAX_MVP, medalFor, MEDALS, TESTS, type Point } from '../data/balance';
 import type { Difficulty } from '../data/difficulty';
 import type { SlateKind } from '../data/slates';
 import type { GemType } from '../data/towers';
@@ -16,7 +16,7 @@ export type Command =
   | { type: 'combine'; id: number; recipe: number }
   | { type: 'removeStone'; x: number; y: number }
   | { type: 'upgradeOdds' }
-  | { type: 'wish'; gem: GemType }
+  | { type: 'wish'; target: GemType | SlateKind }
   | { type: 'downgrade'; id: number }
   | { type: 'repair' }
   | { type: 'slate'; slate: SlateKind; x: number; y: number }
@@ -31,7 +31,7 @@ const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: E
   combine: (s, c) => combine(s, c.id, c.recipe),
   removeStone: (s, c) => removeStone(s, c.x, c.y),
   upgradeOdds,
-  wish: (s, c) => wish(s, c.gem),
+  wish: (s, c) => wish(s, c.target),
   downgrade: (s, c) => downgrade(s, c.id),
   repair,
   slate: (s, c) => laySlate(s, c.slate, c.x, c.y),
@@ -84,10 +84,16 @@ export class Game {
   get testing() { return this.state.phase === 'wave' && this.combat?.wave.kind === 'test'; }
 
   private endWave() {
-    if (this.testing) this.state.tests.push(Math.round(this.combat!.testScore));
+    if (this.testing) this.scoreTest(Math.round(this.combat!.testScore));
     else this.award();
     if (!this.testing && TESTS.includes(this.state.wave)) this.combat = new Combat(this.state, testWave(this.state.wave), new Track(this.route));
     else this.advance();
+  }
+
+  private scoreTest(score: number) {
+    const s = this.state, test = TESTS.indexOf(s.wave), medal = medalFor(test, score);
+    s.tests.push(score);
+    if (medal) s.gold += MEDALS[test][medal].gold;
   }
 
   /** The tower that did most in the wave earns an MVP stack. */

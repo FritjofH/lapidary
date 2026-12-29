@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TICK } from '../data/balance';
 import { TOWERS, type GemType } from '../data/towers';
+import type { CreepKind } from '../data/waves';
 import type { CombatEvent, Creep, Shot } from '../sim/combat';
 import { toWorld } from './board';
 import type { Glows } from './glow';
@@ -23,6 +24,12 @@ const SHOTS: Record<GemType, ShotStyle> = {
 const shotOf = (kind: string) => SHOTS[TOWERS[kind].colors[0]];
 const LIGHTNING = new THREE.Color('#ff7ad0');
 
+const SHARDS = [new THREE.Color('#d8b0ff'), new THREE.Color('#8fb4dc'), new THREE.Color('#ffcf4a')];
+const HUGE: Partial<Record<CreepKind, number>> = { boss: 1, final: 2 };
+/** How far and how fast a shockwave runs. */
+const WAVE = { reach: 6.5, time: 0.7 };
+
+interface Wave { at: THREE.Vector3; age: number; color: THREE.Color }
 interface Flash { at: THREE.Vector3; size: number; life: number; color: THREE.Color }
 interface Spark { at: THREE.Vector3; v: THREE.Vector3; life: number; size: number; color: THREE.Color }
 interface Bolt { points: THREE.Vector3[]; life: number }
@@ -39,17 +46,24 @@ export class Effects {
   private sparks: Spark[] = [];
   private bolts: Bolt[] = [];
   private flashes: Flash[] = [];
+  private waves: Wave[] = [];
+  private readonly wavePool: Pool;
+  private readonly faded = new THREE.Color();
   private readonly dummy = new THREE.Object3D();
 
   constructor(scene: THREE.Scene, private readonly glows: Glows) {
     const glow = new THREE.MeshBasicMaterial({ toneMapped: false });
     this.shots = new Pool(new THREE.OctahedronGeometry(0.1), glow, 600, scene);
     this.sparkPool = new Pool(new THREE.TetrahedronGeometry(0.07), glow, 900, scene);
+    const ring = new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2);
+    this.wavePool = new Pool(ring, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }), 12, scene);
+    this.wavePool.mesh.renderOrder = 3;
   }
 
   handle(e: CombatEvent) {
     if (e.type === 'hit') this.hit(e);
     if (e.type === 'death') this.death(e);
+    if (e.type === 'shed') this.shed(e.creep);
     if (e.type === 'bolt') this.bolt(e.points.map((p) => toWorld(p.x, p.y, p.air ? FLY_HEIGHT : 0.4)));
   }
 
@@ -60,9 +74,37 @@ export class Effects {
   }
 
   private death({ creep, lucky }: Extract<CombatEvent, { type: 'death' }>) {
-    const at = toWorld(creep.x, creep.y, creep.air ? FLY_HEIGHT : 0.3), boss = creep.kind === 'boss';
-    this.burst(at, lucky ? GOLD : BLOOD, boss ? 70 : 9, boss ? 6 : 2.6);
-    if (lucky || boss) this.flash(at, boss ? 9 : 3, GOLD);
+    const at = toWorld(creep.x, creep.y, creep.air ? FLY_HEIGHT : 0.3), color = lucky || creep.gilded ? GOLD : BLOOD, huge = HUGE[creep.kind];
+    if (huge) this.crash(at, color, huge);
+    else this.burst(at, color, 9, 2.6);
+    if (lucky) this.flash(at, 3, GOLD);
+    if (creep.kind === 'final') this.shed(creep);
+  }
+
+  private crash(at: THREE.Vector3, color: THREE.Color, size: number) {
+    this.burst(at, color, 70 * size, 5 + size);
+    this.flash(at, 7 + 2 * size, GOLD);
+  }
+
+  /** The last boss breaks out of its coat: shards fly and a shockwave runs over the ground. */
+  private shed({ x, y }: Creep) {
+    const at = toWorld(x, y, 1.6);
+    for (const color of SHARDS) this.burst(at, color, 45, 8);
+    this.flash(at, 10, SHARDS[0]);
+    this.waves.push({ at: toWorld(x, y, 0.1), age: 0, color: SHARDS[0] });
+  }
+
+  private drawWaves(dt: number) {
+    this.wavePool.begin();
+    this.waves = this.waves.filter((w) => (w.age += dt / WAVE.time) < 1);
+    for (const { at, age, color } of this.waves) {
+      this.dummy.position.copy(at);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(1, 1, 1).multiplyScalar(0.5 + WAVE.reach * (1 - (1 - age) ** 2));
+      this.dummy.updateMatrix();
+      this.wavePool.add(this.dummy.matrix, this.faded.copy(color).multiplyScalar((1 - age) * 0.75));
+    }
+    this.wavePool.end();
   }
 
   private flash(at: THREE.Vector3, size: number, color: THREE.Color) {
@@ -90,6 +132,7 @@ export class Effects {
   update(dt: number, shots: readonly Shot[], alpha: number, heights: Map<number, number>) {
     this.drawShots(shots, alpha, heights);
     this.drawSparks(dt);
+    this.drawWaves(dt);
     this.bolts = this.bolts.filter((b) => (b.life -= dt * 4) > 0);
     for (const b of this.bolts) for (const p of b.points) this.glows.add(p, 0.75, LIGHTNING, b.life * 1.6);
     this.flashes = this.flashes.filter((f) => (f.life -= dt * 5) > 0);

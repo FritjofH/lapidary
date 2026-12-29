@@ -1,4 +1,4 @@
-import { CASTLE_HP, MAX_MVP, ODDS, SIZE } from './data/balance';
+import { CASTLE_HP, MAX_MVP, MAX_WISH, ODDS, SIZE } from './data/balance';
 import { DIFFICULTIES, DIFFICULTY_ORDER, type Difficulty } from './data/difficulty';
 import { SLATES } from './data/slates';
 import { GEM_TYPES, TOWERS } from './data/towers';
@@ -34,7 +34,10 @@ const TOWER_SHAPE: Record<string, Check> = {
   fresh: bool, mvp: whole(0, MAX_MVP), kills: whole(0), waveDamage: positive, totalDamage: positive, cooldown: positive,
 };
 
-const SLATE_SHAPE: Record<string, Check> = { ...TOWER_SHAPE, kind: (v) => typeof v === 'string' && Object.hasOwn(SLATES, v), power: whole(2, 10) };
+const SLATE_SHAPE: Record<string, Check> = { ...TOWER_SHAPE, kind: (v) => typeof v === 'string' && Object.hasOwn(SLATES, v), power: whole(2, 15) };
+const WISH_SHAPE: Record<string, Check> = {
+  target: (v) => typeof v === 'string' && ((GEM_TYPES as readonly string[]).includes(v) || Object.hasOwn(SLATES, v)), strength: whole(1, MAX_WISH),
+};
 const listOf = (ok: Check): Check => (v) => Array.isArray(v) && v.every(ok);
 const isDifficulty: Check = (v) => typeof v === 'string' && Object.hasOwn(DIFFICULTIES, v);
 
@@ -52,7 +55,7 @@ const STATE_SHAPE: Record<string, Check> = {
   kills: whole(0), leaks: whole(0),
   difficulty: isDifficulty, tests: listOf(whole(0)), slates: listOf((v) => matches(v, SLATE_SHAPE)), repairs: whole(0),
   scraps: listOf((v) => typeof v === 'string' && Object.hasOwn(TOWERS, v) && TOWERS[v].gem !== undefined),
-  wish: (v) => v === null || (GEM_TYPES as readonly unknown[]).includes(v),
+  wish: (v) => v === null || matches(v, WISH_SHAPE),
 };
 
 const RESULT_SHAPE: Record<string, Check> = {
@@ -83,7 +86,9 @@ export function clearGame(): void {
 function upgrade(v: unknown): unknown {
   if (typeof v !== 'object' || v === null) return v;
   const { difficulty, tests, slates, scraps, wish, repairs } = newState(0);
-  return { difficulty, tests, slates, scraps, wish, repairs, ...v };
+  const saved = { difficulty, tests, slates, scraps, wish, repairs, ...v };
+  // A wish was once just a gem type.
+  return typeof saved.wish === 'string' ? { ...saved, wish: { target: saved.wish, strength: 1 } } : saved;
 }
 
 export function loadGame(): GameState | null {

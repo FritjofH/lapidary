@@ -21,6 +21,9 @@ export interface Tower {
   cooldown: number;
 }
 
+/** What the player hopes for this round: a gem type, or the gems for a slate. `strength` counts from 1. */
+export interface Wish { target: GemType | SlateKind; strength: number }
+
 /** A trap on the path. It keeps the same counts as a tower. */
 export interface Slate extends Tower { kind: SlateKind; power: number }
 
@@ -48,8 +51,7 @@ export interface GameState {
   slates: Slate[];
   /** Gems of this round that turned to stone and can still become a slate. */
   scraps: string[];
-  /** The gem type wished for this round. */
-  wish: GemType | null;
+  wish: Wish | null;
   repairs: number;
 }
 

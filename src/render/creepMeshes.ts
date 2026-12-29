@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { CreepKind } from '../data/waves';
+import type { Figure } from './creatures';
 
 type Vec = [number, number, number];
 
@@ -25,6 +25,13 @@ function legs(color: string, reach: number, height: number, thick = 0.035) {
 const eyes = (x: number, y: number, z: number, size: number, color: string) =>
   [-1, 1].map((side) => part(ball(0), color, [x, y, side * z], [size, size, size]));
 
+/** The last boss in one of its coats, larger than the others and full of crystals. */
+const vaultbreaker = (body: string, crystal: string) => () => [
+  part(ball(), body, [-0.3, 1.3, 0], [1.7, 1, 1.1]), part(ball(), body, [1.6, 1.2, 0], [0.7, 0.6, 0.7]),
+  ...[-1.4, -0.7, 0, 0.7].flatMap((x) => [-0.4, 0.4].map((z) => part(spike(), crystal, [x, 2.4, z], [0.25, 1.4, 0.25], [z, 0, 0]))),
+  ...legs('#141014', 0.8, 0.9, 0.2).map((g) => g.scale(2.4, 1, 1)), ...eyes(2.1, 1.4, 0.35, 0.13, '#ffd0ff'),
+];
+
 const tyrant = () => [
   part(ball(), '#4a3040', [-0.1, 0.75, 0], [0.95, 0.6, 0.72]), part(ball(), '#2c1d28', [0.85, 0.6, 0], [0.36, 0.32, 0.38]),
   ...[-0.6, -0.2, 0.2].flatMap((x, i) => [-0.25, 0.25].map((z) => part(spike(), '#d86bff', [x, 1.35 - Math.abs(i - 1) * 0.1, z], [0.13, 0.6, 0.13], [z, 0, 0]))),
@@ -33,7 +40,7 @@ const tyrant = () => [
 ];
 
 /** Simple figures for when the art did not load. All creeps face +x and are about one cell long. */
-const BODIES: Record<CreepKind, () => THREE.BufferGeometry[]> = {
+const BODIES: Record<Figure, () => THREE.BufferGeometry[]> = {
   normal: () => [
     part(ball(), '#6d4a35', [-0.08, 0.27, 0], [0.34, 0.2, 0.25]), part(ball(), '#3c2b25', [0.27, 0.23, 0], [0.14, 0.12, 0.15]),
     ...legs('#2a201c', 0.26, 0.22), ...eyes(0.36, 0.27, 0.07, 0.035, '#ffd27a'),
@@ -60,6 +67,9 @@ const BODIES: Record<CreepKind, () => THREE.BufferGeometry[]> = {
   ],
   boss: tyrant,
   test: tyrant,
+  final: vaultbreaker('#5f7f9e', '#b05cff'),
+  'final-scales': vaultbreaker('#e0a83a', '#b05cff'),
+  'final-hide': vaultbreaker('#7e2a22', '#ff6a1a'),
 };
 
-export const creepGeometry = (kind: CreepKind) => mergeGeometries(BODIES[kind]());
+export const creepGeometry = (kind: Figure) => mergeGeometries(BODIES[kind]());

@@ -2,17 +2,18 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MAX_MVP, type Point } from '../data/balance';
-import { slateDef } from '../data/slates';
+import { slateDef, type SlateKind } from '../data/slates';
 import { TOWERS, type Effect, type TowerDef } from '../data/towers';
-import type { CombatEvent, Creep } from '../sim/combat';
+import type { CombatEvent } from '../sim/combat';
 import type { Game } from '../sim/game';
 import { inside, Track } from '../sim/grid';
 import type { Hover } from '../preview';
 import type { Settings } from '../settings';
 import type { GameState, Tower } from '../sim/state';
 import { buildBoard, MID, toWorld } from './board';
+import { CreepLights } from './creepLights';
 import { CreepView } from './creeps';
-import { creepPosition, Effects } from './effects';
+import { Effects } from './effects';
 import { SUN } from './gemMaterial';
 import { buildTower, type TowerModel } from './gemMeshes';
 import { Glows } from './glow';
@@ -23,7 +24,7 @@ import { buildScenery } from './scenery';
 import { buildSlate, SlateView } from './slates';
 import { StoneView } from './stones';
 
-const HOARD = new THREE.Color('#ffb040'), FIRE = new THREE.Color('#ff5a1a'), EYES = new THREE.Color('#5dffb0');
+const HOARD = new THREE.Color('#ffb040'), FIRE = new THREE.Color('#ff5a1a');
 const PATH = new THREE.Color('#fff0c4'), PATH_NEW = new THREE.Color('#7df0c8');
 const HAZE = '#b5cfc0';
 const HOME = { target: [0, 0, 0.8], position: [0, 39, 25] } as const;
@@ -36,8 +37,6 @@ function ringMesh(color: string, opacity: number) {
 const reach = (e: Effect) => ('radius' in e && e.k !== 'cleave' ? e.radius : 0);
 
 interface Ringed extends Point { def: TowerDef }
-/** Where the eyes of the colossus are, from its middle. */
-const EYE = { ahead: 1.72, up: 1.72, side: 0.26 };
 
 export interface Frame { dt: number; alpha: number; selected: number | null; hover: Hover | null }
 
@@ -48,12 +47,13 @@ export class View {
   readonly controls: OrbitControls;
   private readonly scene = new THREE.Scene();
   private readonly creeps: CreepView;
+  private readonly creepLights: CreepLights;
   private readonly effects: Effects;
   private readonly glows: Glows;
   private readonly stones: StoneView;
   private readonly slates: SlateView;
   /** The slate about to be laid. */
-  private sample: { kind: string; power: number; model: THREE.Object3D } | null = null;
+  private sample: { key: string; model: THREE.Object3D } | null = null;
   private readonly arrows: Pool;
   private readonly towers = new Map<number, TowerModel & { kind: string; halo: THREE.Mesh; born: number; color: THREE.Color; burn: number }>();
   private readonly heights = new Map<number, number>();
@@ -102,6 +102,7 @@ export class View {
     this.scene.add(this.ghost);
     this.creeps = new CreepView(this.scene);
     this.glows = new Glows(1500, this.scene);
+    this.creepLights = new CreepLights(this.glows, this.creeps);
     this.effects = new Effects(this.scene, this.glows);
     this.slates = new SlateView(this.scene, this.glows);
 
@@ -225,7 +226,7 @@ export class View {
     this.syncRings(this.ringed(game.state, selected, hover));
     this.drawPath(game.route, hover);
     this.creeps.update(combat?.creeps ?? [], alpha, dt, this.camera);
-    if (game.testing) this.lightEyes(combat!.creeps, alpha);
+    this.creepLights.update(combat?.creeps ?? [], alpha, this.time);
     for (const e of game.combat?.events ?? []) this.react(e);
     this.effects.update(dt, combat?.shots ?? [], alpha, this.heights);
     this.scenery.update(this.time);
@@ -254,7 +255,12 @@ export class View {
   private react(e: CombatEvent) {
     this.effects.handle(e);
     if (e.type === 'death') this.creeps.fell(e.creep);
-    if (e.type === 'leak' && this.canShake) this.shake = Math.min(0.5, this.shake + 0.12 + e.damage * 0.01);
+    if (e.type === 'leak') this.jolt(0.12 + e.damage * 0.01);
+    if (e.type === 'shed') this.jolt(0.35);
+  }
+
+  private jolt(strength: number) {
+    if (this.canShake) this.shake = Math.min(0.5, this.shake + strength);
   }
 
   /** Only buildings cast real shadows, so they are redrawn for a moment after something was built and then kept. */
@@ -353,27 +359,23 @@ export class View {
 
   /** Shows the slate itself on the cell it would lie on. */
   private showSample(hover: Hover | null) {
-    const kind = hover?.slate, power = hover?.power ?? 2;
-    if (this.sample && (this.sample.kind !== kind || this.sample.power !== power)) {
-      this.scene.remove(this.sample.model);
-      this.sample = null;
-    }
-    this.ghost.scale.setScalar(kind ? 1.2 : 1);
-    if (!hover || !kind) return;
-    if (!this.sample) {
-      this.sample = { kind, power, model: buildSlate(kind, power) };
-      this.scene.add(this.sample.model);
-    }
-    this.sample.model.position.copy(toWorld(hover.x, hover.y, 0.04));
+    const key = hover?.slate ? `${hover.slate} ${hover.power}` : null;
+    if (this.sample && this.sample.key !== key) this.dropSample(this.sample.model);
+    this.ghost.scale.setScalar(key ? 1.2 : 1);
+    if (hover?.slate) this.sampleOf(key!, hover.slate, hover.power).position.copy(toWorld(hover.x, hover.y, 0.04));
   }
 
-  /** The eyes of the colossus burn. */
-  private lightEyes(creeps: readonly Creep[], alpha: number) {
-    for (const c of creeps)
-      for (const side of [-EYE.side, EYE.side]) {
-        const at = new THREE.Vector3(EYE.ahead, EYE.up, side).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.creeps.heading(c)).add(creepPosition(c, alpha));
-        this.glows.add(at, 0.42, EYES, 1.7 + Math.sin(this.time * 4) * 0.3);
-      }
+  private dropSample(model: THREE.Object3D) {
+    this.scene.remove(model);
+    this.sample = null;
+  }
+
+  private sampleOf(key: string, kind: SlateKind, power = 2) {
+    if (!this.sample) {
+      this.sample = { key, model: buildSlate(kind, power) };
+      this.scene.add(this.sample.model);
+    }
+    return this.sample.model;
   }
 
   private trackOf(route: Point[]): Track {

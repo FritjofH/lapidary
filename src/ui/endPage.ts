@@ -2,13 +2,14 @@ import './endPage.css';
 import { CASTLE_HP, MAX_MVP } from '../data/balance';
 import { DIFFICULTIES } from '../data/difficulty';
 import { TOWERS } from '../data/towers';
-import { WAVES } from '../data/waves';
+import { KIND_INFO, WAVES } from '../data/waves';
 import { testResults } from '../history';
 import { recordResult, results } from '../save';
 import type { GameState, Tower } from '../sim/state';
 import { h, markup, openPage } from './dom';
 import { kills, num, outcome, percent } from './format';
 import { towerIcon } from './icons';
+import { medalBadge } from './medals';
 
 const TOP_TOWERS = 5;
 
@@ -35,20 +36,22 @@ function bestTowers(s: GameState) {
     top.length > 0 && h('ol', { class: 'towers' }, ...top.map((t) => towerRow(t, total))));
 }
 
+function verdict(s: GameState) {
+  if (s.phase === 'won') return `${KIND_INFO.final.name} has fallen. You held all ${WAVES.length} waves.`;
+  return s.wave === WAVES.length ? `${KIND_INFO.final.name} reached the vault, one fight short of victory.` : `Wave ${s.wave} of ${WAVES.length} broke through.`;
+}
+
 function summary(s: GameState) {
-  const { record, best } = recordResult(s), top = results()[0];
-  const line = record.won
-    ? `You held all ${WAVES.length} waves.`
-    : `Wave ${s.wave} of ${WAVES.length} broke through.`;
+  const { best } = recordResult(s), top = results()[0];
   return h('div', { class: 'summary', tabindex: -1 },
-    h('p', { class: 'lead' }, line),
+    h('p', { class: 'lead' }, verdict(s)),
     best ? h('p', { class: 'best' }, 'Your best game yet') : top && h('p', { class: 'dim' }, `Your best: ${outcome(top)}, ${kills(top.kills)}`));
 }
 
 function damageTests(s: GameState) {
   return h('section', {}, h('h3', {}, 'Damage tests'),
     h('ul', { class: 'tests' }, ...testResults(s).map(({ wave, score, best }) =>
-      h('li', {}, h('b', {}, `Wave ${wave}`), best && h('span', { class: 'best' }, 'New best'), h('span', { class: 'score' }, num(score))))));
+      h('li', {}, h('b', {}, `Wave ${wave}`), medalBadge(wave, score), best && h('span', { class: 'best' }, 'New best'), h('span', { class: 'score' }, num(score))))));
 }
 
 export function openEnd(state: GameState, actions: { onAgain: () => void; onMenu: () => void }): () => void {

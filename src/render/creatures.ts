@@ -5,6 +5,11 @@ import { art } from './assets';
 import { creepGeometry } from './creepMeshes';
 import { hash } from './noise';
 import { Pool } from './pool';
+import { dress, paintOf, type VaultbreakerCoat } from './vaultbreaker';
+
+/** What a creature looks like. The last boss has a look for each coat it wears. */
+export type Figure = CreepKind | 'final-scales' | 'final-hide';
+export const FINAL_FIGURES: Record<VaultbreakerCoat, Figure> = { shell: 'final', scales: 'final-scales', hide: 'final-hide' };
 
 interface Look {
   model: string;
@@ -14,13 +19,18 @@ interface Look {
   length: number; stride: number;
   /** Quarter turns from the model's own direction to the one it walks in, +x. Most are built facing +z. */
   turns?: number;
+  /** What the last boss wears. */
+  coat?: VaultbreakerCoat;
   /** Weathered like an old statue. */
   mossy?: boolean;
   /** New colours by material name: the originals are too dark to read from above. */
   paint: Record<string, string>;
 }
 
-const LOOKS: Record<CreepKind, Look> = {
+const vaultbreaker = (coat: VaultbreakerCoat): Look => ({ model: 'Trex', walk: 'TRex_Run', death: 'TRex_Death', length: 5.8, stride: 0.2, coat, paint: paintOf(coat) });
+
+const LOOKS: Record<Figure, Look> = {
+  final: vaultbreaker('shell'), 'final-scales': vaultbreaker('scales'), 'final-hide': vaultbreaker('hide'),
   normal: { model: 'Spider', walk: 'Spider_Walk', death: 'Spider_Death', length: 1.15, stride: 0.9, paint: { Material: '#5a4436', 'Material.001': '#e0702e' } },
   swarm: { model: 'Rat', walk: 'Rat_Run', death: 'Rat_Death', length: 1.1, stride: 1, paint: { Grey: '#a08468', Pink: '#f0a58e' } },
   fast: { model: 'Snake_angry', walk: 'Snake_Walk', length: 1.05, stride: 0.6, paint: { DarkGreen: '#c98a1c', LightGreen: '#f4d873', Purple: '#5a2440' } },
@@ -46,15 +56,24 @@ function poseTexture(poses: Float32Array[]) {
   return texture;
 }
 
+/** Gold in the light and shade of the creature's own colours, which still show through a little. */
+const GILT = `mix(mix(vec3(0.16, 0.05, 0.0), vec3(0.95, 0.5, 0.03), pow(dot(color.rgb, vec3(0.3, 0.6, 0.1)), 0.45)), color.rgb, 0.1)
+#ifdef USE_INSTANCING_COLOR
+  * instanceColor.rgb
+#endif
+`;
+
 function posedMaterial(poses: Float32Array[]) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), uPoses = { value: poseTexture(poses) }, count = poses[0].length / 3;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uPoses = uPoses;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec3 aPose;
+      attribute vec4 aPose;
       uniform highp sampler2D uPoses;
       vec3 poseAt(float row) { int i = int(row) * ${count} + gl_VertexID; return texelFetch(uPoses, ivec2(i % ${WIDTH}, i / ${WIDTH}), 0).xyz; }`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = mix(poseAt(aPose.x), poseAt(aPose.y), aPose.z);');
+      .replace('#include <begin_vertex>', 'vec3 transformed = mix(poseAt(aPose.x), poseAt(aPose.y), aPose.z);')
+      .replace('#include <color_vertex>', `#include <color_vertex>
+        if (aPose.w > 0.5) { vec3 gilt = ${GILT}; vColor.rgb = gilt; }`);
   };
   material.customProgramCacheKey = () => `posed${count}`;
   return material;
@@ -82,7 +101,7 @@ function weather({ mossy }: Look, geometry: THREE.BufferGeometry, pose: Float32A
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** Turns a point of a creature's model so that +x is the way it walks. */
-export const faceAhead = (kind: CreepKind, v: THREE.Vector3) => v.applyAxisAngle(UP, (LOOKS[kind].turns ?? 1) * (Math.PI / 2));
+export const faceAhead = (kind: Figure, v: THREE.Vector3) => v.applyAxisAngle(UP, (LOOKS[kind].turns ?? 1) * (Math.PI / 2));
 
 /** Where every vertex is right now, moved by `place`. */
 export function snapshot(meshes: THREE.Mesh[], place: (v: THREE.Vector3) => THREE.Vector3) {
@@ -108,9 +127,17 @@ function fit(poses: Float32Array[], length: number) {
     }
 }
 
-function animated(kind: CreepKind): Creature | null {
+function animated(kind: Figure): Creature | null {
   const look = LOOKS[kind], root = art.model(look.model);
   if (!root) return null;
+  const undress = look.coat && dress(root, look.coat);
+  const creature = recorded(kind, look, root);
+  undress?.();
+  return creature;
+}
+
+/** Plays the clips of a model and keeps every pose. */
+function recorded(kind: Figure, look: Look, root: THREE.Object3D): Creature | null {
   const meshes: THREE.Mesh[] = [];
   root.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
   const geometry = mergeGeometries(meshes.map((m) => painted(m, look.paint)));
@@ -137,13 +164,13 @@ function animated(kind: CreepKind): Creature | null {
 }
 
 /** A stiff little figure for when the art did not load. */
-function plain(kind: CreepKind): Creature {
+function plain(kind: Figure): Creature {
   const geometry = creepGeometry(kind), pose = geometry.getAttribute('position').array as Float32Array;
   return { geometry, material: posedMaterial([pose]), walkFrames: 1, deathFrames: 0, stride: 1, bounds: bounds(pose) };
 }
 
-const made = new Map<CreepKind, Creature>();
-export function creature(kind: CreepKind): Creature {
+const made = new Map<Figure, Creature>();
+export function creature(kind: Figure): Creature {
   let c = made.get(kind);
   if (!c) made.set(kind, (c = animated(kind) ?? plain(kind)));
   return c;
@@ -156,10 +183,10 @@ export class Herd {
   private readonly poses: THREE.InstancedBufferAttribute;
   private count = 0;
 
-  constructor(kind: CreepKind, private readonly max: number, scene: THREE.Object3D) {
+  constructor(kind: Figure, private readonly max: number, scene: THREE.Object3D) {
     this.creature = creature(kind);
     const geometry = this.creature.geometry.clone();
-    this.poses = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.poses = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('aPose', this.poses);
     this.pool = new Pool(geometry, this.creature.material, max, scene);
   }
@@ -167,22 +194,22 @@ export class Herd {
   end() { this.poses.needsUpdate = true; this.pool.end(); }
 
   /** `cycle` counts walk cycles; whole numbers are the same pose. */
-  walk(at: THREE.Matrix4, cycle: number, color: THREE.Color) {
+  walk(at: THREE.Matrix4, cycle: number, color: THREE.Color, gilded = false) {
     const n = this.creature.walkFrames, f = (cycle - Math.floor(cycle)) * n, a = Math.floor(f) % n;
-    this.put(at, color, [a, (a + 1) % n, f % 1]);
+    this.put(at, color, [a, (a + 1) % n, f % 1, Number(gilded)]);
   }
 
   /** `share` runs from 0, still standing, to 1, down. */
-  die(at: THREE.Matrix4, share: number, color: THREE.Color) {
+  die(at: THREE.Matrix4, share: number, color: THREE.Color, gilded = false) {
     const { walkFrames, deathFrames } = this.creature;
-    if (deathFrames === 0) { this.walk(at, 0, color); return; }
+    if (deathFrames === 0) { this.walk(at, 0, color, gilded); return; }
     const f = Math.min(share, 1) * (deathFrames - 1), a = Math.floor(f);
-    this.put(at, color, [walkFrames + a, walkFrames + Math.min(a + 1, deathFrames - 1), f - a]);
+    this.put(at, color, [walkFrames + a, walkFrames + Math.min(a + 1, deathFrames - 1), f - a, Number(gilded)]);
   }
 
-  private put(at: THREE.Matrix4, color: THREE.Color, blend: [from: number, to: number, mix: number]) {
+  private put(at: THREE.Matrix4, color: THREE.Color, blend: [from: number, to: number, mix: number, gilded: number]) {
     if (this.count >= this.max) return;
-    this.poses.setXYZ(this.count++, ...blend);
+    this.poses.setXYZW(this.count++, ...blend);
     this.pool.add(at, color);
   }
 }

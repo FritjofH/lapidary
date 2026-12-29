@@ -1,5 +1,5 @@
 import { BOSS_CONTROL, MAX_MVP, MAX_SLOW, MVP_AURA, MVP_DAMAGE, TICK, type Point } from '../data/balance';
-import { attackOf, typeFactor } from '../data/armor';
+import { attackOf, FINAL_COATS, typeFactor, type ArmorType } from '../data/armor';
 import { slateDef } from '../data/slates';
 import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } from '../data/towers';
 import type { CreepKind, Wave } from '../data/waves';
@@ -37,6 +37,8 @@ export interface Creep {
   shred: Timed;
   poison: Timed & { by: Fighter | null };
   stun: number;
+  coat: ArmorType;
+  gilded: boolean;
   /** Time until a hold slate can catch it again. */
   free: number;
   /** From auras, worked out every tick. */
@@ -63,20 +65,26 @@ export type CombatEvent =
   | { type: 'hit'; x: number; y: number; air: boolean; kind: string; crit: boolean; damage: number }
   | { type: 'bolt'; points: (Point & { air: boolean })[] }
   | { type: 'death'; creep: Creep; gold: number; lucky: boolean }
+  | { type: 'shed'; creep: Creep }
   | { type: 'mend' }
   | { type: 'leak'; damage: number };
 
+const HUGE: readonly CreepKind[] = ['boss', 'final', 'test'];
+/** Speed the last boss gains with every coat it sheds. */
+const FURY = 1.2;
+
 /** Share of slow and stun a creep feels. */
-const control = (c: Creep) => (c.kind === 'boss' || c.kind === 'test' ? BOSS_CONTROL : 1);
+const control = (c: Creep) => (HUGE.includes(c.kind) ? BOSS_CONTROL : 1);
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Strongest aura of each kind wins; auras of one kind do not add up. */
-export function buildFighters(towers: readonly Tower[]): Fighter[] {
+export function buildFighters(towers: readonly Tower[], slates: readonly Slate[] = []): Fighter[] {
+  const sources = [...towers.map((t) => ({ at: t, def: TOWERS[t.kind] })), ...slates.map((o) => ({ at: o, def: slateDef(o.kind, o.power) }))];
   const best = (t: Tower, stat: AuraStat) => {
     let amount = 0;
-    for (const o of towers)
-      for (const e of all(TOWERS[o.kind], 'aura'))
-        if (e.stat === stat && distance(o, t) <= e.radius) amount = Math.max(amount, e.amount);
+    for (const { at, def } of sources)
+      for (const e of all(def, 'aura'))
+        if (e.stat === stat && distance(at, t) <= e.radius) amount = Math.max(amount, e.amount);
     return amount;
   };
   return towers.map((tower) => {
@@ -124,7 +132,7 @@ export class Combat {
   testScore = 0;
 
   constructor(private readonly state: GameState, readonly wave: Wave, readonly ground: Track) {
-    this.fighters = buildFighters(state.towers);
+    this.fighters = buildFighters(state.towers, state.slates);
     this.traps = state.slates.map(slateFighter);
     const all = [...this.fighters, ...this.traps];
     this.cursers = all.filter((f) => find(f.def, 'curse'));
@@ -155,7 +163,7 @@ export class Combat {
     this.creeps.push({
       id: this.spawned++, kind: w.kind, hp: w.hp, maxHp: w.hp, speed: w.speed, armor: w.armor, magic: w.magic,
       bounty: w.bounty, leak: w.leak, air, dist: 0, ...(air ? AIR_TRACK : this.ground).at(0),
-      slow: { value: 0, left: 0 }, shred: { value: 0, left: 0 }, poison: { value: 0, left: 0, by: null }, stun: 0, free: 0,
+      slow: { value: 0, left: 0 }, shred: { value: 0, left: 0 }, poison: { value: 0, left: 0, by: null }, stun: 0, free: 0, coat: w.coat, gilded: w.gilded,
       curse: { slow: 0, armor: 0, magic: 0 }, gone: false,
     });
   }
@@ -282,11 +290,11 @@ export class Combat {
   }
 
   private hurtPhysical(f: Fighter, c: Creep, damage: number) {
-    this.hurt(f, c, damage * typeFactor(attackOf(f.def), c.kind) * armorFactor(c.armor - c.shred.value - c.curse.armor));
+    this.hurt(f, c, damage * typeFactor(attackOf(f.def), c.coat) * armorFactor(c.armor - c.shred.value - c.curse.armor));
   }
 
   private hurtMagic(f: Fighter, c: Creep, damage: number) {
-    this.hurt(f, c, damage * f.boost * (1 - Math.max(-0.5, c.magic - c.curse.magic)));
+    this.hurt(f, c, damage * f.boost * typeFactor(attackOf(f.def), c.coat) * (1 - Math.max(-0.5, c.magic - c.curse.magic)));
   }
 
   private hurt(f: Fighter, c: Creep, amount: number) {
@@ -299,6 +307,18 @@ export class Combat {
     f.tower.totalDamage += dealt;
     count(this.state.tally.damage, f.tower.kind, dealt);
     if (c.hp <= 1e-6) this.kill(f, c);
+    else if (c.kind === 'final') this.shed(c);
+  }
+
+  /** The last boss changes its coat at every third of its health and shakes off what holds it. */
+  private shed(c: Creep) {
+    const coat = FINAL_COATS[Math.min(FINAL_COATS.length - 1, Math.floor((1 - c.hp / c.maxHp) * FINAL_COATS.length))];
+    if (coat === c.coat) return;
+    c.coat = coat;
+    c.speed *= FURY;
+    c.stun = 0;
+    for (const t of [c.slow, c.shred, c.poison]) t.value = t.left = 0;
+    this.events.push({ type: 'shed', creep: c });
   }
 
   private kill(f: Fighter, c: Creep) {

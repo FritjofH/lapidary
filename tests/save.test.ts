@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SIZE } from '../src/data/balance';
+import { MAX_WISH, SIZE } from '../src/data/balance';
+import { WAVES } from '../src/data/waves';
 import { clearGame, loadGame, recordResult, results, saveGame } from '../src/save';
 import { autoplay } from '../src/sim/autoplay';
 import { nextMove } from '../src/sim/bot';
@@ -82,7 +83,7 @@ describe('saved game', () => {
     ['an unknown phase', (s) => { s.phase = 'shop'; }],
     ['a running wave', (s) => { s.phase = 'wave'; }],
     ['wave 0', (s) => { s.wave = 0; }],
-    ['wave 51', (s) => { s.wave = 51; }],
+    ['a wave after the last', (s) => { s.wave = WAVES.length + 1; }],
     ['half a wave', (s) => { s.wave = 1.5; }],
     ['level 0', (s) => { s.level = 0; }],
     ['level 9', (s) => { s.level = 9; }],
@@ -106,10 +107,13 @@ describe('saved game', () => {
     ['a score below zero', (s) => { s.tests = [-5]; }],
     ['tests that are not a list', (s) => { s.tests = {}; }],
     ['an unknown wish', (s) => { s.wish = 'X'; }],
+    ['a wish for an object method', (s) => { s.wish = { target: 'constructor', strength: 1 }; }],
+    ['a wish that is too strong', (s) => { s.wish = { target: 'R', strength: MAX_WISH + 1 }; }],
+    ['a wish without strength', (s) => { s.wish = { target: 'R' }; }],
     ['a special tower among the scraps', (s) => { s.scraps = ['silver']; }],
     ['half a repair', (s) => { s.repairs = 0.5; }],
     ['an unknown slate', (s) => { s.slates[0].kind = 'silver'; }],
-    ['a slate that is too strong', (s) => { s.slates[0].power = 11; }],
+    ['a slate that is too strong', (s) => { s.slates[0].power = 16; }],
     ['a slate under a stone', (s) => { const i = s.cells.indexOf(-1); s.slates[0].x = i % SIZE; s.slates[0].y = Math.floor(i / SIZE); }],
     ['two slates on one spot', (s) => { s.slates.push({ ...s.slates[0], id: s.nextId++ }); }],
     ['a slate that shares an id', (s) => { s.slates[0].id = s.towers[0].id; }],
@@ -124,6 +128,20 @@ describe('saved game', () => {
     const { difficulty: _d, tests: _t, slates: _s, scraps: _c, wish: _w, repairs: _r, ...old } = played();
     store.set(SAVE, JSON.stringify(old));
     expect(loadGame()).toMatchObject({ wave: old.wave, difficulty: 'normal', tests: [], slates: [], scraps: [], wish: null, repairs: 0 });
+  });
+  it('from when a wish was only a gem type keeps the wish', () => {
+    store.set(SAVE, JSON.stringify({ ...played(), wish: 'R' }));
+    expect(loadGame()).toMatchObject({ wish: { target: 'R', strength: 1 } });
+  });
+  it.each([1, 15, 49, 50])('from the last version goes on at wave %i', (wave) => {
+    store.set(SAVE, JSON.stringify({ ...played(), wave, wish: null, tests: [120, 4000] }));
+    expect(loadGame()).toMatchObject({ wave, wish: null, tests: [120, 4000] });
+  });
+  it.each([{ kind: 'crown', power: 15 }, { kind: 'gale', power: 2 }] as const)('comes back with a $kind slate of strength $power', (change) => {
+    const s = played();
+    Object.assign(s.slates[0], change);
+    store.set(SAVE, JSON.stringify({ ...s, wish: { target: 'serpent', strength: MAX_WISH } }));
+    expect(loadGame()).toMatchObject({ slates: [change], wish: { target: 'serpent', strength: MAX_WISH } });
   });
   it('is dropped when cut short, at any length', () => {
     for (let n = 0; n < PLAYED.length; n += 97) {

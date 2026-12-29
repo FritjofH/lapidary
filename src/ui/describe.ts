@@ -1,7 +1,6 @@
-import { ARMOR_NAMES, ARMOR_OF, ATTACK_NAMES, attackOf, matchOf } from '../data/armor';
+import { ARMOR_NAMES, ATTACK_NAMES, attackOf, matchOf, type ArmorType, type AttackType, type FACTORS } from '../data/armor';
 import { slateDef, type SlateKind } from '../data/slates';
 import { TOWERS, type AuraStat, type CurseStat, type Effect } from '../data/towers';
-import type { CreepKind } from '../data/waves';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const AURA: Record<AuraStat, (v: number) => string> = {
@@ -16,41 +15,41 @@ const CURSE: Record<CurseStat, (v: number) => string> = {
   magic: (v) => `lose ${pct(v)} magic resistance`,
 };
 
-export function describeEffect(e: Effect): string {
-  switch (e.k) {
-    case 'slow': return `Slows by ${pct(e.pct)}${e.splash ? `, also within ${e.splash} cells` : ''}`;
-    case 'poison': return `Poisons for ${e.dps} magic damage per second`;
-    case 'armor': return `Hits remove ${e.amount} armour`;
-    case 'cleave': return `Deals ${pct(e.pct)} damage to others within ${e.radius} cells`;
-    case 'multi': return `Hits up to ${e.targets} targets at once`;
-    case 'crit': return `${pct(e.chance)} chance to deal ${e.mult}× damage`;
-    case 'chain': return `${pct(e.chance)} chance of lightning: ${e.damage} magic damage to ${e.targets} creeps`;
-    case 'stun': return `${pct(e.chance)} chance to stun for ${e.time} s`;
-    case 'airBonus': return `${e.mult}× damage to flyers`;
-    case 'burn': return `Burns all within ${e.radius} cells for ${e.dps} magic damage per second`;
-    case 'aura': return AURA[e.stat](e.amount);
-    case 'curse': return `Nearby ${e.airOnly ? 'flyers' : 'creeps'} ${CURSE[e.stat](e.amount)}`;
-    case 'spores': return `Poisons all who walk over it for ${e.dps} magic damage per second`;
-    case 'hold': return `Holds each creep that walks over it for ${e.time} s`;
-    case 'greed': return `${pct(e.chance)} chance of ${e.mult}× gold for a kill`;
-    case 'mend': return `${pct(e.chance)} chance to repair the vault by 1 for a kill`;
-  }
-}
+const EFFECT: { [K in Effect['k']]: (e: Extract<Effect, { k: K }>) => string } = {
+  slow: (e) => `Slows by ${pct(e.pct)}${e.splash ? `, also within ${e.splash} cells` : ''}`,
+  poison: (e) => `Poisons for ${e.dps} magic damage per second`,
+  armor: (e) => `Hits remove ${e.amount} armour`,
+  cleave: (e) => `Deals ${pct(e.pct)} damage to others within ${e.radius} cells`,
+  multi: (e) => `Hits up to ${e.targets} targets at once`,
+  crit: (e) => `${pct(e.chance)} chance to deal ${e.mult}× damage`,
+  chain: (e) => `${pct(e.chance)} chance of lightning: ${e.damage} magic damage to ${e.targets} creeps`,
+  stun: (e) => `${pct(e.chance)} chance to stun for ${e.time} s`,
+  airBonus: (e) => `${e.mult}× damage to flyers`,
+  burn: (e) => `Burns all within ${e.radius} cells for ${e.dps} magic damage per second`,
+  aura: (e) => AURA[e.stat](e.amount),
+  curse: (e) => `Nearby ${e.airOnly ? 'flyers' : 'creeps'} ${CURSE[e.stat](e.amount)}`,
+  spores: (e) => `Poisons all who walk over it for ${e.dps} magic damage per second`,
+  hold: (e) => `Holds each creep that walks over it for ${e.time} s`,
+  greed: (e) => `${pct(e.chance)} chance of ${e.mult}× gold for a kill`,
+  mend: (e) => `${pct(e.chance)} chance to repair the vault by 1 for a kill`,
+};
+export const describeEffect = (e: Effect) => (EFFECT[e.k] as (e: Effect) => string)(e);
 
 export const describeTower = (kind: string) => TOWERS[kind].effects.map(describeEffect);
 
 export const describeSlate = (kind: SlateKind, power: number): string[] => slateDef(kind, power).effects.map(describeEffect);
 
-/** Names of the armours that pass, each once: two kinds of creep can wear the same. */
-function armours(test: (kind: CreepKind) => boolean) {
-  const kinds = (Object.keys(ARMOR_OF) as CreepKind[]).filter(test);
-  return [...new Set(kinds.map((kind) => ARMOR_NAMES[ARMOR_OF[kind]]))].join(' and ');
+const LIST = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+
+/** Names of the armours for which an attack has one of these ranks. */
+function armours(attack: AttackType, ranks: readonly (keyof typeof FACTORS)[]) {
+  const all = Object.keys(ARMOR_NAMES) as ArmorType[];
+  return LIST.format(all.filter((armor) => ranks.some((rank) => matchOf(armor)?.[rank] === attack)).map((armor) => ARMOR_NAMES[armor]));
 }
 
-/** Such as "Sharp attack: strong against Hide and Wings, weak against Shell". Empty for a tower that does not attack. */
+/** Such as "Fire attack: strong against Hide, Fur and Gilt, weak against Scales and Wings". Empty for a tower that does not attack. */
 export function attackLine(kind: string): string {
   const def = TOWERS[kind], attack = attackOf(def);
   if (def.damage === 0) return '';
-  const strong = armours((k) => matchOf(k).weak === attack), weak = armours((k) => matchOf(k).resists === attack);
-  return `${ATTACK_NAMES[attack]} attack: strong against ${strong}, weak against ${weak}`;
+  return `${ATTACK_NAMES[attack]} attack: strong against ${armours(attack, ['weakest', 'weak'])}, weak against ${armours(attack, ['firm', 'firmest'])}`;
 }

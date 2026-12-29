@@ -1,7 +1,7 @@
 import './hud.css';
 import { MAX_MVP, ODDS } from '../data/balance';
 import { SLATES } from '../data/slates';
-import { GEM_NAMES, TOWERS } from '../data/towers';
+import { TOWERS } from '../data/towers';
 import { KIND_INFO, waveFor, type Wave } from '../data/waves';
 import type { Laying } from '../preview';
 import { buildFighters } from '../sim/combat';
@@ -11,7 +11,7 @@ import { STONE, type GameState, type Slate, type Tower } from '../sim/state';
 import { cellIndex, pathLength } from '../sim/grid';
 import type { Point } from '../data/balance';
 import { attackLine, describeSlate, describeTower } from './describe';
-import { choices, Dock, type Choice, type DockActions } from './dock';
+import { choices, Dock, wishName, type Choice, type DockActions } from './dock';
 import { h, markup } from './dom';
 import { short as fmt } from './format';
 import { towerIcon } from './icons';
@@ -32,7 +32,7 @@ const icon = (kind: string, size = 32) => markup(towerIcon(kind, size));
 /** Changes whenever the panels have to be drawn again. */
 function panelKey({ game: { state: s }, selected, stone, laying }: HudModel): string {
   const affordable = s.gold >= (levelCost(s) ?? Infinity), stones = s.cells.filter((c) => c === STONE).length;
-  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates], laying?.kind, selected, stone, stones, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp])]);
+  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates], laying?.kind, selected, stone, stones, s.slates.length, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp])]);
 }
 
 function waveProgress({ testing, combat, state }: Game, wave: Wave): string {
@@ -90,11 +90,12 @@ export class Hud {
       h('div', { class: 'side' }, this.info, this.meter.root), this.dock.root);
   }
 
-  /** Opens or closes the row of gems to wish for. */
+  /** Opens or closes the row of things to wish for, or strengthens the wish already made. */
   toggleWish() {
     const s = this.state;
     if (!s) return;
-    if (!canWish(s)) { this.toast(s.wish ? `You already wished for ${GEM_NAMES[s.wish]}.` : 'Wish before you place the first gem of a round.', 'bad'); return; }
+    if (!canWish(s)) { this.toast(s.wish ? `You wished for ${wishName(s.wish.target)}.` : 'Wish before you place the first gem of a round.', 'bad'); return; }
+    if (s.wish) { this.on.send({ type: 'wish', target: s.wish.target }); return; }
     this.dock.wishing = !this.dock.wishing;
     this.drawn = '';
   }
@@ -125,7 +126,7 @@ export class Hud {
 
   private updateBar({ game, speed, paused }: HudModel) {
     const s = game.state, wave = waveFor(s.wave, s.difficulty), kind = KIND_INFO[game.testing ? 'test' : wave.kind];
-    set(this.wave, game.testing ? 'Damage test' : `Wave ${s.wave} · ${kind.name}`);
+    set(this.wave, game.testing ? 'Damage test' : `Wave ${s.wave} · ${wave.gilded ? 'Gilded ' : ''}${kind.name}`);
     set(this.waveHint, waveProgress(game, wave));
     this.wave.parentElement!.title = kind.hint;
     set(this.vault, String(s.castle));
@@ -179,7 +180,7 @@ export class Hud {
   }
 
   private drawTower(s: GameState, t: Tower) {
-    const def = TOWERS[t.kind], f = buildFighters(s.towers).find((o) => o.tower === t)!, attacks = def.damage > 0 ? 1 : 0;
+    const def = TOWERS[t.kind], f = buildFighters(s.towers, s.slates).find((o) => o.tower === t)!, attacks = def.damage > 0 ? 1 : 0;
     this.info.replaceChildren(
       panelHead(t.kind, def.name, () => this.on.select(null)),
       h('dl', {}, statCell('Damage', def.damage, f.damage), statCell('Attacks/s', attacks / def.rate, 1 / f.interval, (n) => n.toFixed(1)), statCell('Range', attacks * def.range, f.range, (n) => (n > 30 ? 'All' : n.toFixed(1)))),

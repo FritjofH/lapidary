@@ -1,4 +1,5 @@
-import { CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, LEVEL_COST, MAX_MVP, MAX_QUALITY, ODDS, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
+import { CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, LEVEL_COST, MAX_MVP, MAX_QUALITY, MAX_WISH, ODDS, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
+import { SLATES, type SlateKind } from '../data/slates';
 import { GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/towers';
 import { canBuild, cellIndex, inside } from './grid';
 import { ingredients } from './recipes';
@@ -15,12 +16,22 @@ const BUILD_ERRORS = {
   blocks: 'That would seal the path.',
 };
 
+const isGem = (v: string): v is GemType => (GEM_TYPES as readonly string[]).includes(v);
+
+/** The gem a wish brings next. For a slate that is the first of its gems this round still lacks. */
+function wishedGem(s: GameState, target: GemType | SlateKind): GemType {
+  if (isGem(target)) return target;
+  const { gems } = SLATES[target], have = s.towers.filter((t) => t.fresh).map((t) => TOWERS[t.kind].gem!.type);
+  return gems.find((g) => !have.includes(g)) ?? gems[0];
+}
+
 function rollGem(s: GameState): string {
-  const granted = s.wish !== null && random(s) < WISH_CHANCE;
-  const type = granted ? s.wish : GEM_TYPES[Math.floor(random(s) * GEM_TYPES.length)];
+  const granted = s.wish !== null && random(s) < WISH_CHANCE[s.wish.strength - 1] ? wishedGem(s, s.wish.target) : null;
+  const type = granted ?? GEM_TYPES[Math.floor(random(s) * GEM_TYPES.length)];
   let roll = random(s) * 100;
   const quality = ODDS[s.level - 1].findIndex((p) => (roll -= p) < 0) + 1;
-  return `${type}${quality}`;
+  const better = granted && s.wish!.strength === MAX_WISH ? 1 : 0;
+  return `${type}${Math.min(MAX_QUALITY - 1, quality + better)}`;
 }
 
 /** Slates do not block the way, but nothing can be built on one. */
@@ -130,13 +141,19 @@ function pay(s: GameState, cost: number): Outcome {
   return null;
 }
 
-export const canWish = (s: GameState) => s.phase === 'place' && s.wish === null && !s.towers.some((t) => t.fresh);
+export const canWish = (s: GameState) => s.phase === 'place' && (s.wish?.strength ?? 0) < MAX_WISH && !s.towers.some((t) => t.fresh);
 
-export function wish(s: GameState, gem: GemType): Outcome {
+function wishRefusal(s: GameState, target: GemType | SlateKind): Outcome {
+  if (s.wish?.strength === MAX_WISH) return 'This wish cannot get stronger.';
   if (!canWish(s)) return 'Wish before you place the first gem of a round.';
-  if (!GEM_TYPES.includes(gem)) return 'There is no such gem.';
-  const refused = pay(s, wishCost(s.wave));
-  if (!refused) s.wish = gem;
+  if (s.wish) return s.wish.target === target ? null : 'You already wished for something else this round.';
+  return isGem(target) || Object.hasOwn(SLATES, target) ? null : 'You cannot wish for that.';
+}
+
+/** Makes a wish, or strengthens the one already made. */
+export function wish(s: GameState, target: GemType | SlateKind): Outcome {
+  const strength = (s.wish?.strength ?? 0) + 1, refused = wishRefusal(s, target) ?? pay(s, wishCost(s.wave, strength));
+  if (!refused) s.wish = { target, strength };
   return refused;
 }
 

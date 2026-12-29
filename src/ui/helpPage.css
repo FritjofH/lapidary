@@ -32,13 +32,26 @@
 .help .gems p + p { font-size: 13px; color: var(--dim); }
 .help .gems p b { color: var(--text); }
 
-.help .gems .pair { flex: none; display: flex; align-self: start; }
-.help .armour th, .help .armour td { text-align: left; }
-.help .armour .attack { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.help .armour .attack span { display: inline-flex; gap: 4px; }
+.help .gems p svg { vertical-align: -4px; }
+.help h4 small { color: var(--brass); font-size: 12px; font-weight: 700; }
+.help .armour th { text-align: left; }
+.help .armour thead th, .help .armour td { text-align: center; }
+.help .armour thead th:first-child { text-align: left; }
+.help .armour small { display: block; color: var(--dim); font-size: 12px; font-weight: 500; }
+.help .armour td { font-weight: 700; color: var(--dim); }
+.help .armour td.weakest { background: #4f8a3c; color: #fff; }
+.help .armour td.weak { background: #4f8a3c66; color: var(--text); }
+.help .armour td.firm { background: #a13d2c59; color: var(--text); }
+.help .armour td.firmest { background: #a13d2c; color: #fff; }
+.help .armour .attack { display: inline-grid; justify-items: center; gap: 4px; }
+.help .armour .attack span { display: inline-flex; gap: 2px; }
+.help .medals th, .help .medals td { text-align: left; }
 
 @media (max-width: 640px) {
   .help .maze, .help .gems { grid-template-columns: minmax(0, 1fr); }
   .help th, .help td { padding: 6px 4px; font-size: 13px; }
   .help thead span { writing-mode: vertical-rl; transform: rotate(180deg); }
+  .help .armour thead .attack, .help .armour thead .attack span, .help .medals thead span { writing-mode: initial; transform: none; }
+  .help .armour .attack span { flex-direction: column; }
+  .help .armour thead th { font-size: 12px; }
 }

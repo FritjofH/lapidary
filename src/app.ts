@@ -2,11 +2,12 @@ import { audio } from './audio';
 import { FrameWatch } from './frameWatch';
 import { Input, type Position } from './input';
 import type { KeyAction } from './keys';
-import { SIZE, TESTS, TICK, type Point } from './data/balance';
+import { ARMOR_NAMES, ATTACK_NAMES, matchOf } from './data/armor';
+import { medalFor, MEDALS, SIZE, TESTS, TICK, type Point } from './data/balance';
 import type { Difficulty } from './data/difficulty';
 import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
-import { WAVES } from './data/waves';
+import { WAVES, type CreepKind } from './data/waves';
 import { previewAt, previewSlate, type Hover, type Laying } from './preview';
 import { View } from './render/view';
 import { remember } from './history';
@@ -14,7 +15,7 @@ import { clearGame, loadGame, saveGame } from './save';
 import { changeSettings, onSettings, settings } from './settings';
 import { autoplay } from './sim/autoplay';
 import { nextMove, type BotStyle } from './sim/bot';
-import type { CombatEvent } from './sim/combat';
+import type { CombatEvent, Creep } from './sim/combat';
 import { Game, type Command } from './sim/game';
 import { cellIndex } from './sim/grid';
 import { recipesFor } from './sim/recipes';
@@ -41,6 +42,14 @@ const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 3
 
 /** The id of the tower or slate on a cell, or what the cell holds. */
 const contentAt = (s: GameState, { x, y }: Point) => s.slates.find((o) => o.x === x && o.y === y)?.id ?? s.cells[cellIndex(x, y)];
+
+const BIG: readonly CreepKind[] = ['boss', 'final'];
+
+/** What the last damage test brought. */
+function testLine({ tests, wave }: GameState) {
+  const test = TESTS.indexOf(wave - 1), score = tests.at(-1)!, medal = medalFor(test, score);
+  return `Damage test: ${num(score)} damage. ${medal ? `A ${medal} medal, worth ${MEDALS[test][medal].gold} gold!` : `Bronze takes ${num(MEDALS[test].bronze.score)}.`}`;
+}
 
 export interface BotOptions { style: BotStyle; speed: number; seed: number; stopAt: number }
 
@@ -169,8 +178,8 @@ export class App {
   }
 
   private announce(c: Command) {
-    const boss = WAVES[this.game.state.wave - 1].kind === 'boss';
-    audio.play(c.type === 'startWave' && boss ? 'boss' : COMMAND_SOUND[c.type]);
+    const horn = c.type === 'startWave' && BIG.includes(WAVES[this.game.state.wave - 1].kind);
+    audio.play(horn ? 'boss' : COMMAND_SOUND[c.type]);
     if (c.type === 'startWave') audio.setMood('fight');
     if (c.type === 'combine') this.celebrate(RECIPES[c.recipe].out);
   }
@@ -364,7 +373,7 @@ export class App {
     this.changed();
     if (over) { this.finish(); return; }
     const mvp = s.towers.find((t) => t.id === this.game.lastMvp);
-    if (TESTS.includes(s.wave - 1)) { this.hud.toast(`Damage test: ${num(s.tests.at(-1)!)} damage`, 'gold'); return; }
+    if (TESTS.includes(s.wave - 1)) { this.hud.toast(testLine(s), 'gold'); return; }
     this.hud.toast(`Wave ${s.wave - 1} is over.${mvp ? ` Best tower: ${TOWERS[mvp.kind].name}` : ''}`);
   }
 
@@ -384,9 +393,14 @@ export class App {
     events.length = 0;
   }
 
+  private announceCoat({ coat }: Creep) {
+    this.hud.toast(`The Vaultbreaker breaks free! It now wears ${ARMOR_NAMES[coat]}, weak to ${ATTACK_NAMES[matchOf(coat)!.weakest].toLowerCase()}.`, 'bad');
+  }
+
   private react(e: CombatEvent) {
+    if (e.type === 'shed') this.announceCoat(e.creep);
     if (e.type === 'hit') audio.hit(e.kind, e.damage / WAVES[this.game.state.wave - 1].hp, e.crit);
-    else if (e.type === 'death') audio.play(e.creep.kind === 'boss' ? 'fall' : 'death');
+    else if (e.type === 'death') audio.play(BIG.includes(e.creep.kind) ? 'fall' : 'death');
     else if (e.type !== 'shot') audio.play(e.type);
     if (settings.damageNumbers) this.floaters.show(e, this.view);
   }

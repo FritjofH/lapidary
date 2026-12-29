@@ -1,0 +1,7 @@
+.medal { padding: 1px 8px; border-radius: 9px; font-size: 12px; font-weight: 800; line-height: 1.5; color: #241a0e; white-space: nowrap; }
+.medal.bronze { background: #d08c55; }
+.medal.silver { background: #cfd6da; }
+.medal.gold { background: #ffcf56; }
+.medals { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.medals th, .medals td { padding: 6px 14px 6px 0; text-align: left; border-bottom: 1px solid var(--line); }
+.medals small { display: block; color: var(--dim); font-size: 13px; }

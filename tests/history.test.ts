@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { bestTests, history, remember, summarize, testResults, type Played } from '../src/history';
-import { loadGame, saveGame } from '../src/save';
+import { loadGame, recordResult, results, saveGame } from '../src/save';
+import { outcome } from '../src/ui/format';
 import { autoplay } from '../src/sim/autoplay';
 import { newState, type GameState } from '../src/sim/state';
 
@@ -82,6 +83,16 @@ describe('summary', () => {
     expect(s.made).toEqual([{ kind: 'gold', amount: 5, share: 1 }, { kind: 'silver', amount: 2, share: 0.4 }]);
     expect(s.damage.map((r) => [r.kind, r.amount])).toEqual([['silver', 190], ['R1', 10]]);
     expect(s.leaked.map((r) => [r.kind, r.amount])).toEqual([['boss', 6], ['flying', 4]]);
+  });
+});
+
+describe('games won before there was a last boss', () => {
+  it('still count as won, beside new ones', () => {
+    remember(lost(1, { phase: 'won', castle: 80, wave: 50 }));
+    remember(lost(2, { phase: 'won', castle: 70, wave: 51 }));
+    recordResult(lost(1, { phase: 'won', castle: 80, wave: 50 }));
+    expect(summarize(history())).toMatchObject({ games: 2, wins: 2 });
+    expect(results().map(outcome)).toEqual(['Won with 80 vault HP']);
   });
 });
 

@@ -77,7 +77,7 @@ class Engine {
     if (now - (this.lastPlayed.get(name) ?? -Infinity) < (combatGap ?? OTHER_GAP)) return;
     this.lastPlayed.set(name, now);
     SOUNDS[name](this.effects);
-    if (name === 'fall') this.dip(1);
+    if (name === 'fall' || name === 'shed') this.dip(1);
   }
 
   /** Blows of one frame are compared before any is heard. */

@@ -3,12 +3,13 @@ import './statsPage.css';
 import { TESTS } from '../data/balance';
 import { DIFFICULTIES } from '../data/difficulty';
 import { TOWERS } from '../data/towers';
-import { KIND_INFO, WAVES, type CreepKind } from '../data/waves';
+import { KIND_INFO, type CreepKind } from '../data/waves';
 import { bestTests, difficultyOf, history, summarize, type Played, type Ranked } from '../history';
 import { results } from '../save';
 import { h, markup, openPage } from './dom';
 import { day, kills, num, outcome, percent, plural, short } from './format';
 import { towerIcon } from './icons';
+import { medalBadge } from './medals';
 
 const TOP = 5;
 
@@ -36,7 +37,7 @@ function damageTests(games: Played[]) {
   const best = bestTests(games);
   return h('section', {}, h('h3', {}, 'Best damage tests'),
     best.length === 0 && h('p', { class: 'dim' }, `The first one comes after wave ${TESTS[0]}.`),
-    h('ul', { class: 'lines' }, ...best.map((t) => h('li', {}, h('b', {}, `Wave ${t.wave}`), h('span', {}, num(t.score), h('small', {}, DIFFICULTIES[t.difficulty].name))))));
+    h('ul', { class: 'lines' }, ...best.map((t) => h('li', {}, h('b', {}, `Wave ${t.wave}`), h('span', {}, medalBadge(t.wave, t.score), ' ', num(t.score), h('small', {}, DIFFICULTIES[t.difficulty].name))))));
 }
 
 function totals() {
@@ -44,7 +45,7 @@ function totals() {
   if (!s) return [h('p', { class: 'dim' }, 'Finish a game, and your statistics start here.')];
   return [
     h('dl', {}, stat('Games', num(s.games)), stat('Won', `${num(s.wins)} (${percent(s.wins / s.games)})`),
-      stat('Average wave', `${s.averageWave.toFixed(1)} of ${WAVES.length}`), stat('Kills', num(s.kills))),
+      stat('Average wave', s.averageWave.toFixed(1)), stat('Kills', num(s.kills))),
     h('div', { class: 'columns' },
       ranking('Most damage', s.damage, (r) => tower(r.kind, short(r.amount))),
       ranking('Most made', s.made, (r) => tower(r.kind, `${num(r.amount)}×`)),

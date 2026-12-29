@@ -1,4 +1,5 @@
 import { TICK } from '../data/balance';
+import { WAVES } from '../data/waves';
 import type { Difficulty } from '../data/difficulty';
 import { nextMove, type BotStyle } from './bot';
 import { brokenRules } from './check';
@@ -10,7 +11,7 @@ export interface GameLog { seed: number; won: boolean; wave: number; castle: num
 const MAX_WAVE_SECONDS = 900;
 
 /** Plays one full game, checking the rules as it goes. Throws on the first broken one. */
-export function autoplay(seed: number, style: BotStyle, lastWave = 50, difficulty: Difficulty = 'normal'): GameLog {
+export function autoplay(seed: number, style: BotStyle, lastWave = WAVES.length, difficulty: Difficulty = 'normal'): GameLog {
   const game = Game.begin(seed, difficulty), s = game.state, waves: WaveLog[] = [];
   const check = (when: string) => {
     const bad = brokenRules(game);

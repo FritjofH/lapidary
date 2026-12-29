@@ -24,7 +24,7 @@ describe('random input', () => {
       { type: 'place', ...at }, { type: 'place', ...at }, { type: 'place', ...at }, { type: 'keep', id },
       { type: 'merge', id, count: rnd() < 0.5 ? 2 : 4 }, { type: 'combine', id, recipe: int(RECIPES.length + 1) },
       { type: 'removeStone', ...at }, { type: 'upgradeOdds' }, { type: 'startWave' }, { type: 'repair' }, { type: 'downgrade', id },
-      { type: 'wish', gem: GEM_TYPES[int(8)] }, { type: 'slate', slate: SLATE_KINDS[int(6)], ...at }, { type: 'moveSlate', id: g.state.slates[0]?.id ?? id, ...at },
+      { type: 'wish', target: rnd() < 0.5 ? GEM_TYPES[int(8)] : SLATE_KINDS[int(12)] }, { type: 'slate', slate: SLATE_KINDS[int(12)], ...at }, { type: 'moveSlate', id: g.state.slates[0]?.id ?? id, ...at },
     ];
     return list[int(list.length)];
   }

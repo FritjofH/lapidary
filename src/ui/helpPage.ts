@@ -1,12 +1,12 @@
-import { ARMOR_NAMES, ARMOR_OF, ATTACK_NAMES, ATTACK_OF, matchOf, RESIST, WEAK, type AttackType } from '../data/armor';
+import { ARMOR_NAMES, ARMOR_OF, ATTACK_NAMES, ATTACK_OF, FACTORS, FINAL_COATS, matchOf, typeFactor, type ArmorType, type AttackType } from '../data/armor';
 import {
-  BOSS_CONTROL, CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, LEVEL_COST, MAX_MVP, MVP_AURA, MVP_DAMAGE, ODDS, REPAIR_HP, repairCost, SIZE, TESTS, WAYPOINTS, WISH_CHANCE,
+  BOSS_CONTROL, CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, LEVEL_COST, MAX_MVP, MAX_WISH, MVP_AURA, MVP_DAMAGE, ODDS, REPAIR_HP, repairCost, SIZE, TESTS, WAYPOINTS, WISH_CHANCE,
   wishCost, type Point,
 } from '../data/balance';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from '../data/difficulty';
-import { SLATE_GAP, SLATE_KINDS, SLATES, slateCost } from '../data/slates';
+import { isRare, SLATE_GAP, SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
 import { GEM_NAMES, GEM_TYPES, QUALITY_NAMES, RECIPES, TOWERS, type GemType } from '../data/towers';
-import { KIND_INFO, WAVES, type CreepKind } from '../data/waves';
+import { GILDED, KIND_INFO, WAVES, type CreepKind } from '../data/waves';
 import { GEM_COLORS } from '../render/palette';
 import { cellIndex, findRoute, pathLength } from '../sim/grid';
 import { STONE } from '../sim/state';
@@ -14,6 +14,7 @@ import { describeSlate, describeTower } from './describe';
 import { h, markup, openPage } from './dom';
 import './helpPage.css';
 import { towerIcon } from './icons';
+import { medalTable } from './medals';
 
 type Content = Parameters<typeof h>[2];
 
@@ -25,7 +26,7 @@ const icon = (kind: string, size = 32) => markup(towerIcon(kind, size));
 
 function goal() {
   return section('The goal',
-    p(`Creeps walk from the entrance, past ${WAYPOINTS.length - 2} checkpoints in order, to the vault. Each one that gets there damages it. The vault has ${CASTLE_HP} HP. Hold out for ${WAVES.length} waves to win.`));
+    p(`Creeps walk from the entrance, past ${WAYPOINTS.length - 2} checkpoints in order, to the vault. Each one that gets there damages it. The vault has ${CASTLE_HP} HP. Hold out for ${WAVES.length - 1} waves, then fell ${KIND_INFO.final.name} to win.`));
 }
 
 function round() {
@@ -140,9 +141,11 @@ const wavesOf = (kind: CreepKind) => WAVES.flatMap((w, i) => (w.kind === kind ? 
 
 function special() {
   const flying = wavesOf('flying'), bosses = wavesOf('boss'), { leak } = WAVES[bosses[0] - 1];
-  return section('Flyers and bosses',
+  return section('Special waves',
     p(b(`${KIND_INFO.flying.name} fly over the maze`), ` in straight lines from checkpoint to checkpoint. They first come in wave ${flying[0]}. Every gem can hit them, so keep some close to those lines.`),
-    p(b(`A ${KIND_INFO.boss.name} comes alone`), ` in waves ${bosses.join(', ')}. It feels only ${pct(BOSS_CONTROL)} of slows and stuns, and costs the vault ${leak} HP if it gets through.`));
+    p(b(`A ${KIND_INFO.boss.name} comes alone`), ` in waves ${bosses.join(', ')}. It feels only ${pct(BOSS_CONTROL)} of slows and stuns, and costs the vault ${leak} HP if it gets through.`),
+    p(b(`Every ${GILDED.every}th wave is gilded.`), ` Its creeps have ${pct(GILDED.hp - 1)} more health and carry ${GILDED.bounty} times the gold. Their gilt coat replaces their usual armour type.`),
+    p(b(`${KIND_INFO.final.name} comes last,`), ` in wave ${WAVES.length}. Its armour type goes from ${FINAL_COATS.map((c) => ARMOR_NAMES[c].toLowerCase()).join(' to ')} as it loses health. With each change it shakes off slows and poison, and speeds up. If it reaches the vault, the game is lost.`));
 }
 
 function difficulty() {
@@ -155,48 +158,51 @@ function goldUses() {
   return section('What gold is for',
     h('ul', {},
       h('li', {}, b('Better odds.'), ` ${LEVEL_COST[0]} gold for level 2, and more for each level after that.`),
-      h('li', {}, b('A wish.'), ` Before the first gem of a round, name a type. Each gem that round then has a ${pct(WISH_CHANCE)} chance to be of that type, on top of its normal luck. It costs ${wishCost(1)} gold in wave 1 and ${wishCost(2) - wishCost(1)} more each wave.`),
+      h('li', {}, b('A wish.'), ` Before the first gem of a round, name a gem type, or a slate to get its gems. The wish decides ${pct(WISH_CHANCE[0])} of that round's gems, on average. You can strengthen it to ${WISH_CHANCE.slice(1).map(pct).join(' and then ')}; at its strongest, those gems are also one quality better. The ${MAX_WISH} steps cost ${WISH_CHANCE.map((_, i) => wishCost(1, i + 1)).join(', ')} gold in wave 1, and more in later waves.`),
       h('li', {}, b('A downgrade.'), ` Make one of the new gems a quality lower before you choose, to fit a recipe or a merge. ${DOWNGRADE_COST} gold.`),
       h('li', {}, b('A repair.'), ` Gives the vault ${REPAIR_HP} HP back, between waves. ${repairCost(0)} gold, and ${repairCost(1) - repairCost(0)} more each time.`),
       h('li', {}, b('Slates.'), ' See below.')));
 }
 
-function slates() {
-  const low = 2, high = 2 * ODDS[0].length;
-  return section('Slates',
-    p('A slate is a flat stone that lies on the path and works on creeps that come near. It does not block the way, and nothing can be built on it. Once you have chosen a gem, two of the gems you did not keep or use can become a slate, until the wave starts.'),
-    p(`The first costs ${slateCost(0)} gold, and each one you own adds ${slateCost(1) - slateCost(0)}. Slates must lie at least ${SLATE_GAP} cells apart. You can move them for free between waves. Better gems make a stronger slate; here is each at its weakest and with two ${QUALITY_NAMES[ODDS[0].length - 1].toLowerCase()} gems.`),
-    h('ul', { class: 'gems' }, ...SLATE_KINDS.map((kind) => {
-      const { name, gems: pair } = SLATES[kind];
-      return h('li', {}, h('span', { class: 'pair' }, ...pair.map((g) => icon(`${g}1`, 28))),
-        h('div', {}, h('h4', {}, name), p(pair.map((g) => GEM_NAMES[g]).join(' + ')),
-          p(b('Weakest'), ` ${describeSlate(kind, low).join('. ')}.`), p(b('Strongest'), ` ${describeSlate(kind, high).join('. ')}.`)));
-    })));
+function slateItem(kind: SlateKind) {
+  const { name, gems } = SLATES[kind], best = ODDS[0].length;
+  return h('li', {}, icon(kind, 40),
+    h('div', {}, h('h4', {}, name, isRare(kind) && h('small', {}, ' Rare')), p(...gems.map((g) => icon(`${g}1`, 18)), ` ${gems.map((g) => GEM_NAMES[g]).join(' + ')}`),
+      p(b('Weakest'), ` ${describeSlate(kind, gems.length).join('. ')}.`), p(b('Strongest'), ` ${describeSlate(kind, gems.length * best).join('. ')}.`)));
 }
 
-const gemsOf = (attack: AttackType) => GEM_TYPES.filter((g) => ATTACK_OF[g] === attack);
+function slates() {
+  return section('Slates',
+    p('A slate is a flat stone that lies on the path. Most work on creeps that come near; some help the towers around them. It does not block the way, and nothing can be built on it. Once you have chosen a gem, the gems you did not keep or use can become a slate, until the wave starts. Most need two gems, and the rare ones need three.'),
+    p(`The first costs ${slateCost(0)} gold, and each one you own adds ${slateCost(1) - slateCost(0)}. Slates must lie at least ${SLATE_GAP} cells apart. You can move them for free between waves. Better gems make a stronger slate; here is each at its weakest and with ${QUALITY_NAMES[ODDS[0].length - 1].toLowerCase()} gems.`),
+    h('ul', { class: 'gems' }, ...SLATE_KINDS.map(slateItem)));
+}
 
-function attackCell(attack: AttackType) {
-  return h('td', {}, h('span', { class: 'attack' }, ATTACK_NAMES[attack], h('span', {}, ...gemsOf(attack).map((g) => icon(`${g}1`, 20)))));
+const ATTACKS = Object.keys(ATTACK_NAMES) as AttackType[];
+const gemsOf = (attack: AttackType) => GEM_TYPES.filter((g) => ATTACK_OF[g] === attack);
+const wearers = (armor: ArmorType) => (Object.keys(ARMOR_OF) as CreepKind[]).filter((kind) => kind !== 'final' && ARMOR_OF[kind] === armor).map((kind) => KIND_INFO[kind].name).join(', ');
+
+function factorCell(attack: AttackType, armor: ArmorType) {
+  const factor = typeFactor(attack, armor), change = Math.round((factor - 1) * 100);
+  const rank = (Object.keys(FACTORS) as (keyof typeof FACTORS)[]).find((k) => FACTORS[k] === factor);
+  return h('td', { class: rank }, change === 0 ? '·' : `${change > 0 ? '+' : '−'}${Math.abs(change)}`);
 }
 
 function armourTypes() {
-  const kinds = (Object.keys(ARMOR_OF) as CreepKind[]).filter((kind) => kind !== 'test');
+  const coats = (Object.keys(ARMOR_NAMES) as ArmorType[]).filter((armor) => matchOf(armor));
   return section('Armour types',
-    p(`Each gem has one of ${Object.keys(ATTACK_NAMES).length} attack types: `, (Object.keys(ATTACK_NAMES) as AttackType[]).map((a) => `${ATTACK_NAMES[a]} (${gemsOf(a).map((g) => GEM_NAMES[g]).join(', ')})`).join(', '), '. A special tower attacks like its main gem.'),
-    p(`Hits a creep is weak to do ${pct(WEAK - 1)} more damage, and hits it resists do ${pct(1 - RESIST)} less. Poison, burning and lightning are not affected.`),
+    p('Each gem has an attack type, and a special tower attacks like its main gem. Each creep has an armour type. The table shows how much more or less damage an attack does to an armour, in per cent. Poison, burning and lightning count as the attack type of their tower.'),
     h('table', { class: 'armour' },
-      h('thead', {}, h('tr', {}, ...['Creep', 'Armour', 'Weak to', 'Resists'].map((name) => h('th', { scope: 'col' }, name)))),
-      h('tbody', {}, ...kinds.map((kind) => {
-        const { weak, resists } = matchOf(kind);
-        return h('tr', {}, h('th', { scope: 'row' }, KIND_INFO[kind].name), h('td', {}, ARMOR_NAMES[ARMOR_OF[kind]]), attackCell(weak!), attackCell(resists!));
-      }))));
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Armour'), ...ATTACKS.map((a) => h('th', { scope: 'col' }, h('span', { class: 'attack' }, ATTACK_NAMES[a], h('span', {}, ...gemsOf(a).map((g) => icon(`${g}1`, 18)))))))),
+      h('tbody', {}, ...coats.map((armor) => h('tr', {},
+        h('th', { scope: 'row' }, ARMOR_NAMES[armor], h('small', {}, armor === 'gilt' ? 'Gilded waves' : wearers(armor))), ...ATTACKS.map((a) => factorCell(a, armor)))))));
 }
 
 function damageTests() {
   return section('Damage tests',
     p(`After each of waves ${TESTS.join(', ')}, a ${KIND_INFO.test.name.toLowerCase()} walks your maze. ${KIND_INFO.test.hint}`),
-    p('It is the same on every difficulty, so you can compare your scores. The best ones are kept in Statistics.'));
+    p('It is the same on every difficulty, so you can compare your scores. The best ones are kept in Statistics. A high score earns a medal, which pays gold at once.'),
+    medalTable());
 }
 
 const ROLES: Record<GemType, string> = {

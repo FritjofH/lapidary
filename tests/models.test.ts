@@ -28,7 +28,7 @@ describe('tower models', () => {
 });
 
 it.each(SLATE_KINDS)('builds a flat %s slate that fits its cell, in one draw call', (kind) => {
-  for (const power of [2, 6, 10]) {
+  for (const power of [2, 6, 10, 15]) {
     const model = buildSlate(kind, power), size = new Box3().setFromObject(model).getSize(new Vector3());
     expect(size.y).toBeLessThan(0.12);
     expect(Math.max(size.x, size.z)).toBeGreaterThan(0.85);

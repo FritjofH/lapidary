@@ -35,8 +35,9 @@ describe('data', () => {
     }
     expect(Object.keys(TOWERS).filter((k) => !reachable.has(k))).toEqual([]);
   });
-  it('has 50 waves with a boss on every tenth', () => {
-    expect(WAVES).toHaveLength(50);
+  it('has 50 waves with a boss on every tenth, and then the last boss', () => {
+    expect(WAVES).toHaveLength(51);
+    expect(WAVES[50].kind).toBe('final');
     WAVES.forEach((w, i) => expect(w.kind === 'boss').toBe((i + 1) % 10 === 0));
   });
 });

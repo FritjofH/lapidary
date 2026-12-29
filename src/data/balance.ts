@@ -28,9 +28,23 @@ export const LEVEL_COST: readonly number[] = [40, 90, 170, 300, 480, 720, 1050];
 /** Waves followed by a damage test. */
 export const TESTS: readonly number[] = [15, 30, 50];
 
-/** A wish makes one gem type likelier for a round. */
-export const WISH_CHANCE = 0.3;
-export const wishCost = (wave: number) => 20 + wave * 2;
+export type Medal = 'bronze' | 'silver' | 'gold';
+/** Score needed for each medal, per damage test, and the gold it pays. Fitted to games of the bot with `tools/scores.ts`. */
+export const MEDALS: readonly Record<Medal, { score: number; gold: number }>[] = [
+  { bronze: { score: 4500, gold: 25 }, silver: { score: 10000, gold: 50 }, gold: { score: 15000, gold: 80 } },
+  { bronze: { score: 30000, gold: 50 }, silver: { score: 90000, gold: 100 }, gold: { score: 270000, gold: 160 } },
+  { bronze: { score: 800000, gold: 100 }, silver: { score: 1400000, gold: 200 }, gold: { score: 2000000, gold: 320 } },
+];
+export function medalFor(test: number, score: number): Medal | null {
+  const row = MEDALS[test];
+  return (['gold', 'silver', 'bronze'] as const).find((m) => score >= row[m].score) ?? null;
+}
+
+/** Share of the gems that a wish decides, by its strength. The strongest wish also makes those gems one quality better. */
+export const WISH_CHANCE: readonly number[] = [0.3, 0.45, 0.6];
+export const MAX_WISH = WISH_CHANCE.length;
+/** Gold to make a wish of `strength`, on top of the weaker ones before it. */
+export const wishCost = (wave: number, strength: number) => Math.round((20 + wave * 2) * (0.5 + strength * 0.5));
 export const DOWNGRADE_COST = 15;
 export const REPAIR_HP = 5;
 export const repairCost = (done: number) => 40 + 20 * done;

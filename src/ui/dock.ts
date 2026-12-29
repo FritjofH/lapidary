@@ -1,14 +1,14 @@
-import { ARMOR_NAMES, ARMOR_OF, ATTACK_NAMES, matchOf } from '../data/armor';
-import { CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
-import { SLATES, slateCost } from '../data/slates';
+import { ARMOR_NAMES, ATTACK_NAMES, FINAL_COATS, matchOf, type AttackType } from '../data/armor';
+import { CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, MAX_WISH, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
+import { SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
 import { GEM_NAMES, GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/towers';
-import { KIND_INFO, waveFor, type CreepKind } from '../data/waves';
+import { GILDED, KIND_INFO, waveFor, type Wave } from '../data/waves';
 import type { Laying } from '../preview';
 import type { Command } from '../sim/game';
 import { progress, recipesFor } from '../sim/recipes';
 import { canWish, isBuilding, mergeResult } from '../sim/round';
 import { slateOffers } from '../sim/slates';
-import type { GameState, Tower } from '../sim/state';
+import type { GameState, Tower, Wish } from '../sim/state';
 import { describeSlate, describeTower } from './describe';
 import { h, markup } from './dom';
 import { towerIcon } from './icons';
@@ -32,10 +32,19 @@ function wanted(s: GameState, kind: string): string | null {
   return helped.missing === 1 ? `Last part for ${name}` : `Helps ${name} (${helped.missing - 1} more after this)`;
 }
 
-/** What to bring against a creature. */
-function armorLine(kind: CreepKind): string {
-  const { weak, resists } = matchOf(kind);
-  return `${ARMOR_NAMES[ARMOR_OF[kind]]}: weak to ${ATTACK_NAMES[weak!].toLowerCase()}, resists ${ATTACK_NAMES[resists!].toLowerCase()}`;
+/** What to bring against a wave. */
+function armorLine({ kind, coat }: Wave) {
+  if (kind === 'final') return `Wears ${FINAL_COATS.map((c) => ARMOR_NAMES[c]).join(', then ')}`;
+  const { weakest, weak, firm, firmest } = matchOf(coat)!, names = (a: AttackType, b: AttackType) => `${ATTACK_NAMES[a]}, ${ATTACK_NAMES[b]}`;
+  return `${ARMOR_NAMES[coat]}: weak to ${names(weakest, weak)} · resists ${names(firmest, firm)}`;
+}
+
+/** Name of what a wish is for. */
+export const wishName = (target: Wish['target']) => (Object.hasOwn(SLATES, target) ? `the ${SLATES[target as SlateKind].name}` : GEM_NAMES[target as GemType]);
+
+function wishLine({ target, strength }: Wish) {
+  const share = `${Math.round(WISH_CHANCE[strength - 1] * 100)}% of gems follow it`;
+  return `You wished for ${wishName(target)}: ${share}${strength === MAX_WISH ? ', one quality better' : ''}.`;
 }
 
 const priced = (label: string, cost: number) => [h('span', {}, label), h('small', { class: 'cost' }, `${cost} gold`)];
@@ -87,25 +96,32 @@ export class Dock {
   }
 
   private placePrompt(s: GameState, fresh: Tower[]) {
-    const left = GEMS_PER_ROUND - fresh.length, cost = wishCost(s.wave);
-    this.wishing &&= canWish(s);
+    const left = GEMS_PER_ROUND - fresh.length, cost = wishCost(s.wave, (s.wish?.strength ?? 0) + 1);
+    this.wishing &&= canWish(s) && s.wish === null;
     return [
       this.wishing && this.wishRow(s, cost),
       h('div', { class: 'prompt panel' },
         h('div', {}, h('b', {}, left === GEMS_PER_ROUND ? 'Place five gems' : `${left} more to place`),
-          h('small', {}, s.wish ? `You wished for ${GEM_NAMES[s.wish]}.` : 'Each one is random. You keep one; the rest turn to stone.')),
+          h('small', {}, s.wish ? wishLine(s.wish) : 'Each one is random. You keep one; the rest turn to stone.')),
         h('div', { class: 'sockets' }, ...Array.from({ length: GEMS_PER_ROUND }, (_, i) => h('span', { class: fresh[i] && 'full' }, fresh[i] && icon(fresh[i].kind, 26)))),
-        canWish(s) && h('button', { class: 'buy', disabled: s.gold < cost, 'aria-expanded': String(this.wishing), onclick: () => this.on.wish() }, ...priced('Wish', cost), h('kbd', {}, 'I')),
+        this.wishButton(s, cost),
         this.repairButton(s)),
     ].filter((e) => e !== false);
   }
 
+  private wishButton(s: GameState, cost: number) {
+    return canWish(s) && h('button', { class: 'buy', disabled: s.gold < cost, 'aria-expanded': String(this.wishing), onclick: () => this.on.wish() },
+      ...priced(s.wish ? 'Stronger wish' : 'Wish', cost), h('kbd', {}, 'I'));
+  }
+
   private wishRow(s: GameState, cost: number) {
-    const share = Math.round((WISH_CHANCE + (1 - WISH_CHANCE) / GEM_TYPES.length) * 100);
-    const wish = (gem: GemType) => { this.wishing = false; this.on.send({ type: 'wish', gem }); };
+    const wish = (target: Wish['target']) => { this.wishing = false; this.on.send({ type: 'wish', target }); };
+    const button = (target: Wish['target'], picture: string, title: string) =>
+      h('button', { title, 'aria-label': `Wish for ${wishName(target)}`, disabled: s.gold < cost, onclick: () => wish(target) }, icon(picture, 28));
     return h('div', { class: 'prompt panel wishes' },
-      h('small', {}, `About ${share}% of this round's gems will be the type you pick.`),
-      h('div', {}, ...GEM_TYPES.map((g) => h('button', { title: GEM_NAMES[g], 'aria-label': `Wish for ${GEM_NAMES[g]}`, disabled: s.gold < cost, onclick: () => wish(g) }, icon(`${g}5`, 30)))));
+      h('small', {}, `Pick a gem, or a slate to get its gems. ${Math.round(WISH_CHANCE[0] * 100)}% of this round's gems will follow your wish, and you can pay to make it stronger.`),
+      h('div', {}, ...GEM_TYPES.map((g) => button(g, `${g}5`, GEM_NAMES[g]))),
+      h('div', {}, ...SLATE_KINDS.map((k) => button(k, k, `${SLATES[k].name}: ${SLATES[k].gems.map((g) => GEM_NAMES[g]).join(' + ')}`))));
   }
 
   private repairButton(s: GameState) {
@@ -120,7 +136,7 @@ export class Dock {
         h('small', {}, 'Your leftover gems can make a slate, a trap for the path.'),
         ...offers.map((o) => h('button', { class: 'buy', disabled: s.gold < cost, title: describeSlate(o.kind, o.power).join('. '), onclick: () => this.on.lay(o) }, icon(o.kind, 26), ...priced(SLATES[o.kind].name, cost)))),
       h('div', { class: 'prompt panel' },
-        h('div', {}, h('b', {}, `Next: ${wave.count} ${kind.name}`), h('small', {}, kind.hint), h('small', { class: 'armor' }, armorLine(wave.kind))),
+        h('div', {}, h('b', {}, wave.count === 1 ? `Next: ${kind.name}` : `Next: ${wave.count} ${wave.gilded ? 'gilded ' : ''}${kind.name}`), h('small', {}, wave.gilded ? `Tougher than usual, but worth ${GILDED.bounty} times the gold. ${kind.hint}` : kind.hint), h('small', { class: 'armor' }, armorLine(wave))),
         this.repairButton(s),
         h('button', { class: 'primary', onclick: () => this.on.send({ type: 'startWave' }) }, 'Start wave ', h('kbd', { style: 'color:inherit;border-color:#0004' }, 'Space'))),
     ].filter((e) => e !== false);

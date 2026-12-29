@@ -91,3 +91,11 @@ button.special { border-color: var(--brass); color: var(--brass); }
 .wishes button { padding: 4px 8px; }
 .slates { flex-wrap: wrap; justify-content: center; gap: 8px; }
 @media (max-width: 720px) { .prompt { flex-wrap: wrap; } }
+/* A long wave name gives way, so that the vault, the gold and the path always show. */
+@media (max-width: 720px) {
+  .group:has(.stats) { min-width: 0; max-width: 100%; }
+  .stats { min-width: 0; max-width: 100%; }
+  .stats > div { flex: none; }
+  .stats > .wave { flex: 0 1 auto; min-width: 0; }
+  .stats > .wave b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+}

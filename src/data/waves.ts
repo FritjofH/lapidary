@@ -1,6 +1,7 @@
+import { ARMOR_OF, type ArmorType } from './armor';
 import { DIFFICULTIES, HASTE_FROM, type Difficulty } from './difficulty';
 
-export type CreepKind = 'normal' | 'swarm' | 'fast' | 'armored' | 'warded' | 'flying' | 'boss' | 'test';
+export type CreepKind = 'normal' | 'swarm' | 'fast' | 'armored' | 'warded' | 'flying' | 'boss' | 'final' | 'test';
 
 /** Creatures that come in ordinary waves. */
 export type WildKind = Exclude<CreepKind, 'test'>;
@@ -19,6 +20,9 @@ export interface Wave {
   leak: number;
   /** Seconds between spawns. */
   gap: number;
+  coat: ArmorType;
+  /** Tougher creatures that carry a lot of gold. */
+  gilded: boolean;
 }
 
 export const KIND_INFO: Record<CreepKind, { name: string; hint: string }> = {
@@ -29,10 +33,16 @@ export const KIND_INFO: Record<CreepKind, { name: string; hint: string }> = {
   warded: { name: 'Rune frogs', hint: 'Resist poison, burn and lightning.' },
   flying: { name: 'Wasps', hint: 'They ignore the maze and fly from checkpoint to checkpoint.' },
   boss: { name: 'Tyrant', hint: 'One huge creep that shrugs off most slows and stuns.' },
+  final: { name: 'The Vaultbreaker', hint: 'It sheds its armour twice, and each time it breaks free and speeds up. If it reaches the vault, all is lost.' },
   test: { name: 'Stone colossus', hint: 'It cannot be killed and does no harm. The damage it takes is your score.' },
 };
 
 const CYCLE: WildKind[] = ['normal', 'swarm', 'fast', 'flying', 'armored', 'normal', 'warded', 'flying', 'swarm', 'boss'];
+
+/** Every seventh wave is gilded: more health, a coat of gold, and a bounty to match. */
+export const GILDED = { every: 7, hp: 1.4, bounty: 3 };
+export const isGilded = (n: number) => n <= LAST_CYCLE && n % GILDED.every === 0;
+const LAST_CYCLE = 50;
 
 const SHAPE: Record<WildKind, { count: number; hp: number; speed: number; armor: number; magic: number; leak: number; gap: number }> = {
   normal: { count: 10, hp: 1, speed: 2.3, armor: 1, magic: 0.1, leak: 2, gap: 0.9 },
@@ -42,6 +52,7 @@ const SHAPE: Record<WildKind, { count: number; hp: number; speed: number; armor:
   warded: { count: 10, hp: 1, speed: 2.3, armor: 1, magic: 0.6, leak: 2, gap: 0.9 },
   flying: { count: 10, hp: 0.27, speed: 2.1, armor: 0.6, magic: 0.1, leak: 2, gap: 1 },
   boss: { count: 1, hp: 3.5, speed: 1.7, armor: 1.5, magic: 0.25, leak: 30, gap: 1 },
+  final: { count: 1, hp: 5, speed: 1.6, armor: 1.5, magic: 0.25, leak: 100, gap: 1 },
 };
 
 /**
@@ -49,7 +60,7 @@ const SHAPE: Record<WildKind, { count: number; hp: number; speed: number; armor:
  * between what a weak and a typical game of the planner bot can hold.
  */
 const HP_ANCHORS: [wave: number, hp: number][] = [
-  [1, 3], [2, 6], [3, 14], [4, 36], [6, 110], [10, 300], [16, 950], [20, 1800], [26, 4400], [30, 7800], [36, 18000], [40, 31000], [46, 66000], [50, 105000],
+  [1, 3], [2, 6], [3, 14], [4, 36], [6, 110], [10, 300], [16, 950], [20, 1800], [26, 4400], [30, 7800], [36, 18000], [40, 31000], [46, 66000], [50, 105000], [51, 105000],
 ];
 
 function baseHp(n: number): number {
@@ -61,17 +72,18 @@ function baseHp(n: number): number {
 type WildWave = Wave & { kind: WildKind };
 
 function makeWave(n: number): WildWave {
-  const kind = CYCLE[(n - 1) % 10];
+  const kind = n > LAST_CYCLE ? 'final' : CYCLE[(n - 1) % 10], gilded = isGilded(n);
   const s = SHAPE[kind];
-  const purse = 10 + n * 2.5;
+  const purse = (10 + n * 2.5) * (gilded ? GILDED.bounty : 1);
   return {
-    kind, count: s.count, hp: Math.round(baseHp(n) * s.hp), speed: s.speed * (1 + n * 0.004),
+    kind, count: s.count, hp: Math.round(baseHp(n) * s.hp * (gilded ? GILDED.hp : 1)), speed: s.speed * (1 + n * 0.004),
     armor: Math.round(s.armor * n * 0.35), magic: s.magic, leak: s.leak, gap: s.gap,
     bounty: Math.max(1, Math.round(purse / s.count)),
+    coat: gilded ? 'gilt' : ARMOR_OF[kind], gilded,
   };
 }
 
-export const WAVES: WildWave[] = Array.from({ length: 50 }, (_, i) => makeWave(i + 1));
+export const WAVES: WildWave[] = Array.from({ length: LAST_CYCLE + 1 }, (_, i) => makeWave(i + 1));
 
 /** A wave as a difficulty makes it. */
 export function waveFor(n: number, difficulty: Difficulty): Wave {
@@ -80,4 +92,4 @@ export function waveFor(n: number, difficulty: Difficulty): Wave {
 }
 
 /** The colossus is the same on every difficulty, so that scores can be compared. Its health is more than any maze can deal. */
-export const testWave = (n: number): Wave => ({ kind: 'test', count: 1, hp: 1e12, speed: 1.7, armor: Math.round(n * 0.35), magic: 0.1, bounty: 0, leak: 0, gap: 1 });
+export const testWave = (n: number): Wave => ({ kind: 'test', count: 1, hp: 1e12, speed: 1.7, armor: Math.round(n * 0.35), magic: 0.1, bounty: 0, leak: 0, gap: 1, coat: 'stone', gilded: false });
