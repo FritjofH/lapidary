@@ -1,5 +1,7 @@
 # Lapidary
 
+**Play it: https://fritjofh.github.io/lapidary/**
+
 A gem tower defence for the browser, after Gem TD. Place five random gems, keep one, and the other four turn to stone and become your maze. Fifty waves, and then the last boss.
 
     npm install
