@@ -1,20 +1,25 @@
+import { SIZE } from '../data/balance';
 import { DIFFICULTIES, type Difficulty } from '../data/difficulty';
 
 /** Raise this when two versions can no longer play together: other messages, or other rules of the game. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 export const MOST_PLAYERS = 4;
 export const NAME = { shortest: 3, longest: 8 };
 
 /** `vs`: everyone has a maze of their own. `coop`: all build one maze. */
 export type Mode = 'vs' | 'coop';
 export interface Score { wave: number; castle: number; kills: number; damage: number; state: 'playing' | 'won' | 'lost' }
-export interface Player { seat: number; name: string; here: boolean; score: Score | null }
+export interface Player { seat: number; name: string; here: boolean; /** Gone for good. */ left: boolean; score: Score | null }
+/** A place on the board, in cells. */
+export type Spot = [x: number, y: number];
 export interface RoomInfo { code: string; mode: Mode; difficulty: Difficulty; seed: number; started: boolean; players: Player[]; speed: number; paused: boolean }
 
 /** A move of the game. The relay passes it on without looking inside. */
 export type Move = { type: string };
 /** The move by which the relay lets a game go on without a player. Nobody can send it as a move of their own. */
 export const SKIP = 'skip';
+/** The move by which a player leaves the game for good. It comes from the relay as well. */
+export const LEFT = 'left';
 /** `tick` says when it happens, and `n` counts the moves of a room from 0. */
 export interface Stamped { n: number; tick: number; seat: number; move: Move }
 
@@ -33,12 +38,15 @@ export type ToRelay =
   /** A wave began or ended in this player's copy of the game. `print` is the fingerprint after it. */
   | { t: 'running'; wave: number }
   | { t: 'rest'; wave: number; print: string }
+  /** Where this player points, or null when that is not at the board. */
+  | { t: 'point'; at: Spot | null }
   | { t: 'leave' };
 
 export type FromRelay =
   | { t: 'room'; room: RoomInfo; you: number }
   | { t: 'moves'; list: Stamped[]; tick: number }
   | { t: 'tick'; tick: number }
+  | { t: 'point'; seat: number; at: Spot | null }
   /** This copy went its own way: build it again from the moves. */
   | { t: 'again' }
   | { t: 'no'; why: string };
@@ -58,14 +66,17 @@ const SCORE: Record<string, Check> = {
   state: (v) => v === 'playing' || v === 'won' || v === 'lost',
 };
 
+const onBoard: Check = (v) => Number.isFinite(v) && (v as number) >= -1 && (v as number) <= SIZE;
+
 const SHAPES: Record<ToRelay['t'], Record<string, Check>> = {
   hello: { v: whole(0, FAR), name: isName, key: (v) => typeof v === 'string' && /^[\w-]{16,64}$/.test(v), spare: (v) => typeof v === 'boolean', moves: whole(0, FAR), tick: whole(0, FAR) },
   start: {}, leave: {},
   remove: { seat: whole(0, MOST_PLAYERS - 1) }, skip: { seat: whole(0, MOST_PLAYERS - 1) },
-  move: { move: (v) => matches(v, { type: (t) => typeof t === 'string' && t !== SKIP }) },
+  move: { move: (v) => matches(v, { type: (t) => typeof t === 'string' && t !== SKIP && t !== LEFT }) },
   score: { score: (v) => matches(v, SCORE) },
   pace: { speed: whole(1, 8), paused: (v) => typeof v === 'boolean' },
   running: { wave },
+  point: { at: (v) => v === null || (Array.isArray(v) && v.length === 2 && v.every(onBoard)) },
   rest: { wave, print: (v) => typeof v === 'string' && v.length <= 16 },
 };
 

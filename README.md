@@ -31,8 +31,8 @@ Tower stats and recipes are based on the unofficial Dota 2 data at clementbera.g
 `relay/` is a small Cloudflare Worker. A room is one Durable Object, found by a code such as RUBY-482107.
 
 - **Race**: everybody plays the same seed in their own browser. Only scores go through the relay.
-- **Together**: the relay puts all moves in one order and runs the clock. Every browser plays the same game from them (`src/net/lockstep.ts`), and compares a fingerprint after each wave.
-- **Toplist**: a finished game is sent as its moves. The relay plays it again and works out the score itself (`src/net/scores.ts`), so a score cannot be made up.
+- **Together**: the relay puts all moves in one order and runs the clock. Every browser plays the same game from them (`src/net/lockstep.ts`), and compares a fingerprint after each wave. Where players point is passed on too, but it is no part of the game and is not stored.
+- **Toplist**: a game that ended or was abandoned is sent as its moves. The relay plays it again and works out the score itself (`src/net/scores.ts`), so a score cannot be made up.
 
 To try it here: `cd relay`, `npm ci`, `npx wrangler types` and `npm run dev`, and then `npm run dev` for the game.
 

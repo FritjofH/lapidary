@@ -1,0 +1,8 @@
+.seat-0 { --seat: #5cc8ff; }
+.seat-1 { --seat: #ffa04a; }
+.seat-2 { --seat: #ff86cf; }
+.seat-3 { --seat: #fff07a; }
+.pointers { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.pointers[hidden] { display: none; }
+.pointers > div { position: absolute; left: -2px; top: -2px; color: var(--seat); will-change: transform; }
+.pointers b { position: absolute; left: 18px; top: 20px; padding: 0 6px; border-radius: 4px; background: #1a1008d9; font-size: 13px; line-height: 1.5; white-space: nowrap; }

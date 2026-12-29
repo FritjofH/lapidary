@@ -99,7 +99,7 @@ export const WAVES: WildWave[] = Array.from({ length: WAVE_COUNT }, (_, i) => ma
 export const waveFor = (n: number, difficulty: Difficulty, players = 1): Wave => healthier(toughen(WAVES[n - 1] ?? makeWave(n), n, difficulty), TEAM_HP[players - 1]);
 
 /** Health of creatures for 1, 2, 3 and 4 players. Fitted with bots, so that a team wins about as often as one player alone. */
-const TEAM_HP = [1, 2.6, 4, 5];
+const TEAM_HP = [1, 2.6, 4.3, 5.3];
 const healthier = <W extends Wave>(w: W, times: number): W => ({ ...w, hp: Math.round(w.hp * times) });
 
 function toughen<W extends Wave>(w: W, n: number, difficulty: Difficulty): W {

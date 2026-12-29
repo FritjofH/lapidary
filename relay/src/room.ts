@@ -1,4 +1,4 @@
-import { MOST_PLAYERS, PROTOCOL, SKIP, type FromRelay, type Hello, type Mode, type RoomInfo, type Score, type Stamped, type ToRelay } from '../../src/net/messages';
+import { LEFT, MOST_PLAYERS, PROTOCOL, SKIP, type FromRelay, type Hello, type Mode, type RoomInfo, type Score, type Stamped, type ToRelay } from '../../src/net/messages';
 import type { Difficulty } from '../../src/data/difficulty';
 
 /** Game ticks in a second, and how often the clock sends them. */
@@ -13,7 +13,7 @@ type Of<K extends ToRelay['t']> = Extract<ToRelay, { t: K }>;
 type Key = string;
 /** Place at the table, from 0. The first one leads. */
 type SeatNo = number;
-interface Seat { key: Key; name: string; score: Score | null }
+interface Seat { key: Key; name: string; score: Score | null; left?: boolean }
 /** What has to survive when nobody has said anything for a while and the relay sleeps. */
 export interface Saved {
   code: string; mode: Mode; difficulty: Difficulty; seed: number; started: boolean; seats: Seat[]; speed: number; paused: boolean;
@@ -66,6 +66,7 @@ export class Room {
 
   private refusal({ v, name, key, spare }: Hello, known: boolean, sitting: boolean): string | null {
     if (v !== PROTOCOL) return 'You have different versions of the game. Reload the page, both of you.';
+    if (this.s.seats.some((p) => p.key === key && p.left)) return 'You left this game.';
     if (known) return spare && sitting ? 'Somebody already sits there.' : null;
     const { removed, started, seats } = this.s, same = seats.some((p) => p.name.toLowerCase() === name.toLowerCase());
     const reasons: [boolean, string][] = [
@@ -89,7 +90,8 @@ export class Room {
     pace: (_, m) => { if (this.building) this.pace(m); },
     running: (_, m) => { if (this.building) this.running(m); },
     rest: (seat, m) => this.rest(seat, m),
-    leave: (seat) => this.gone(this.s.seats[seat].key),
+    point: (seat, m) => { if (this.building) this.point(seat, m); },
+    leave: (seat) => this.leave(seat),
   };
 
   /** What the toplist has to know about a game, for one who played it. */
@@ -100,7 +102,13 @@ export class Room {
 
   handle(key: Key, m: Exclude<ToRelay, Hello>) {
     const seat = this.s.seats.findIndex((p) => p.key === key);
-    if (seat >= 0) (this.acts[m.t] as (seat: SeatNo, m: ToRelay) => void)(seat, m);
+    if (seat >= 0 && !this.s.seats[seat].left) (this.acts[m.t] as (seat: SeatNo, m: ToRelay) => void)(seat, m);
+  }
+
+  /** Players who are connected, and did not leave. */
+  private here() {
+    const connected = this.world.here();
+    return new Set(this.s.seats.filter((p) => !p.left && connected.has(p.key)).map((p) => p.key));
   }
 
   /** Only a game together has moves and a clock to share. */
@@ -122,7 +130,8 @@ export class Room {
 
   private skip({ seat }: Of<'skip'>) {
     const player = this.s.seats[seat];
-    if (player && !this.world.here().has(player.key)) this.move(seat, { move: { type: SKIP } });
+    if (player?.left === true) return;
+    if (player && !this.here().has(player.key)) this.move(seat, { move: { type: SKIP } });
   }
 
   private move(seat: SeatNo, { move }: Pick<Of<'move'>, 'move'>) {
@@ -130,6 +139,19 @@ export class Room {
     const stamped: Stamped = { n: this.s.moves++, tick: this.s.tick, seat, move };
     this.world.append(stamped);
     this.tell({ t: 'moves', list: [stamped], tick: this.s.tick });
+  }
+
+  /** For good, once the game runs. For the game itself that is a move like any other, so that it happens everywhere at the same tick. */
+  private leave(seat: SeatNo) {
+    const player = this.s.seats[seat];
+    if (this.building) this.move(seat, { move: { type: LEFT } });
+    if (this.s.started) player.left = true;
+    this.gone(player.key);
+  }
+
+  /** Only passed on: nobody needs to know later where somebody pointed. */
+  private point(seat: SeatNo, { at }: Of<'point'>) {
+    this.s.seats.forEach((p, i) => { if (i !== seat) this.world.send(p.key, { t: 'point', seat, at }); });
   }
 
   private score(seat: SeatNo, { score }: Of<'score'>) {
@@ -161,7 +183,7 @@ export class Room {
 
   /** The wave is over once it is over for everybody who is here. */
   private settle() {
-    const here = this.world.here(), { prints, fighting } = this.s, players = this.s.seats.filter((p) => here.has(p.key));
+    const here = this.here(), { prints, fighting } = this.s, players = this.s.seats.filter((p) => here.has(p.key));
     const waiting = players.length === 0 || players.some((p) => !(p.key in prints));
     if (fighting === 0 || waiting) return;
     for (const key of strays(players.map((p) => p.key), prints)) this.world.send(key, { t: 'again' });
@@ -187,7 +209,7 @@ export class Room {
     this.setClock();
   }
 
-  private setClock() { this.world.clock(this.s.fighting > 0 && !this.s.paused && !this.wornOut() && this.world.here().size > 0); }
+  private setClock() { this.world.clock(this.s.fighting > 0 && !this.s.paused && !this.wornOut() && this.here().size > 0); }
 
   /** Somebody keeps the clock running for its own sake, which would eat the free hours of everyone else. */
   private wornOut() { return this.s.tick - this.s.waveFrom > LONGEST_WAVE || this.s.clocked > LONGEST_CLOCK; }
@@ -200,8 +222,8 @@ export class Room {
   private tell(message: FromRelay) { for (const p of this.s.seats) this.world.send(p.key, message); }
 
   private tellRoom() {
-    const { code, mode, difficulty, seed, started, speed, paused, seats } = this.s, here = this.world.here();
-    const players = seats.map((p, seat) => ({ seat, name: p.name, here: here.has(p.key), score: p.score }));
+    const { code, mode, difficulty, seed, started, speed, paused, seats } = this.s, here = this.here();
+    const players = seats.map((p, seat) => ({ seat, name: p.name, here: here.has(p.key), left: p.left === true, score: p.score }));
     const room: RoomInfo = { code, mode, difficulty, seed, started, speed, paused, players };
     seats.forEach((p, you) => this.world.send(p.key, { t: 'room', room, you }));
   }

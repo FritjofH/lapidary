@@ -5,6 +5,7 @@ import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } fro
 import { PACKRAT, type CreepKind, type Wave } from '../data/waves';
 import { AIR_TRACK, type Track } from './grid';
 import { hypot, power } from './exact';
+import { earn } from './seats';
 import { random, type GameState, type Slate, type Tower } from './state';
 import { count } from './tally';
 
@@ -353,7 +354,7 @@ export class Combat {
     const greed = find(f.def, 'greed');
     const lucky = greed !== undefined && random(this.state) < greed.chance;
     const gold = c.bounty * (lucky ? greed.mult : 1);
-    this.state.gold += gold;
+    earn(this.state, gold);
     this.events.push({ type: 'death', creep: c, gold, lucky });
     const mend = find(f.def, 'mend');
     if (!mend || random(this.state) >= mend.chance) return;

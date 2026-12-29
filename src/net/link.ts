@@ -1,6 +1,6 @@
 import type { Difficulty } from '../data/difficulty';
 import { keysFor, storeSeat } from './me';
-import { PROTOCOL, type FromRelay, type Mode, type RoomInfo, type Stamped, type ToRelay } from './messages';
+import { PROTOCOL, type FromRelay, type Mode, type RoomInfo, type Spot, type Stamped, type ToRelay } from './messages';
 
 const local = () => ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname);
 /** Where the relay is. Empty means that this copy of the game has none, and can only be played alone. */
@@ -20,6 +20,8 @@ export interface Listener {
   moves?(list: Stamped[], tick: number): void;
   tick?(tick: number): void;
   again?(): void;
+  /** Another player points at a place on the board, or no longer does. */
+  point?(seat: number, at: Spot | null): void;
   /** The connection went away, or is back. */
   online?(on: boolean): void;
   /** The relay ended it for good, such as when the first player removed this one. */
@@ -106,6 +108,7 @@ export class Link {
     moves: ({ list, tick }) => this.listener.moves?.(list, tick),
     tick: ({ tick }) => this.listener.tick?.(tick),
     again: () => this.listener.again?.(),
+    point: ({ seat, at }) => this.listener.point?.(seat, at),
   };
   private hear(m: Exclude<FromRelay, { t: 'no' }>) { (this.ears[m.t] as (m: FromRelay) => void)(m); }
 

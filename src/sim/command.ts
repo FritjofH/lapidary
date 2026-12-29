@@ -13,6 +13,7 @@ const SHAPES: { [K in Command['type']]: Record<Exclude<keyof Extract<Command, { 
   keep: { id }, downgrade: { id }, merge: { id, count: (v) => v === 2 || v === 4 }, combine: { id, recipe: whole(0, RECIPES.length - 1) },
   swap: { id, other: whole(-1, 1e9) }, slate: { slate: isSlate, x: cell, y: cell }, moveSlate: { id, x: cell, y: cell },
   wish: { target: (v) => isSlate(v) || (GEM_TYPES as readonly unknown[]).includes(v) },
+  give: { seat: whole(0, 3), gold: whole(1, 1e6) },
   upgradeOdds: {}, repair: {}, endless: {}, startWave: {},
 };
 

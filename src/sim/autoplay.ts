@@ -4,7 +4,7 @@ import type { Difficulty } from '../data/difficulty';
 import { nextMove, type BotStyle } from './bot';
 import { brokenRules } from './check';
 import { Game, type Command } from './game';
-import { as, players } from './seats';
+import { as } from './seats';
 
 export interface WaveLog { wave: number; castle: number; leaks: number; seconds: number; level: number; pathLength: number }
 export interface GameLog { seed: number; won: boolean; wave: number; castle: number; waves: WaveLog[]; kinds: string[]; game: Game }
@@ -25,7 +25,7 @@ function make(game: Game, move: Command) {
 /** Every player in turn makes a move of their own, until the wave starts. */
 function takeTurns(game: Game, style: BotStyle) {
   const s = game.state;
-  for (let seat = 0; seat < players(s); seat++)
+  for (let seat = 0; seat < (s.seats?.length ?? 1); seat++)
     as(s, seat, () => {
       const move = s.seats?.[seat].go ? null : nextMove(game, style);
       if (move) make(game, move);

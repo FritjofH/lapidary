@@ -23,14 +23,22 @@ describe('scores', () => {
     const { wave, kills } = game.state;
     expect(judgeAlone(7, 'normal', tape)!.row).toMatchObject({ won: false, wave, kills, castle: 0, endless: 0 });
   });
-  it('are not given for a game without an end', () => {
-    expect(judgeAlone(7, 'normal', { ...tape, ticks: tape.ticks - 50 })).toBeNull();
+  it('are given to a game that was abandoned, for the wave it had reached', () => {
+    const left = Game.begin(7, 'normal'), part = play(left, 5);
+    expect(judgeAlone(7, 'normal', part)!.row).toMatchObject({ won: false, wave: 5, kills: left.state.kills, endless: 0 });
+    expect(judgeAlone(7, 'normal', { ...tape, ticks: tape.ticks - 50 })!.row).toMatchObject({ won: false, wave: game.state.wave });
+  });
+  it('are not given before the first wave is over', () => {
     expect(judgeAlone(7, 'normal', { ticks: 0, moves: [] })).toBeNull();
+    expect(judgeAlone(7, 'normal', { ...tape, ticks: 50 })).toBeNull();
+  });
+  it('count one game once, however often and however far it is sent in', () => {
+    expect(judgeAlone(7, 'normal', play(Game.begin(7, 'normal'), 5))!.game).toBe(judgeAlone(7, 'normal', tape)!.game);
   });
   it('change with the moves, the gems and the difficulty, so that nothing can be made up', () => {
     const honest = judgeAlone(7, 'normal', tape)!, longer = { ...tape, ticks: 600_000 };
-    for (const other of [judgeAlone(8, 'normal', longer), judgeAlone(7, 'easy', longer), judgeAlone(7, 'normal', { ...longer, moves: tape.moves.slice(0, -9) })])
-      expect(other?.game).not.toBe(honest.game);
+    for (const other of [judgeAlone(8, 'normal', longer), judgeAlone(7, 'easy', longer)]) expect(other?.game).not.toBe(honest.game);
+    expect(judgeAlone(7, 'normal', { ...longer, moves: tape.moves.slice(0, -9) })!.row.wave).toBeLessThan(honest.row.wave);
   });
   it('of the daily game are for the gems of that day', () => {
     const daily = dailyGame('2026-12-29'), result = judgeDaily('2026-12-29', play(daily))!;

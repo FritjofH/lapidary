@@ -31,7 +31,7 @@ export interface Wish { target: GemType | SlateKind; strength: number }
 export interface Slate extends Tower { kind: SlateKind; power: number }
 
 /** One player's part of a round, in a game together. */
-export interface Seat { phase: Phase; scraps: string[]; wish: Wish | null; /** Ready for the wave. */ go: boolean }
+export interface Seat { phase: Phase; scraps: string[]; wish: Wish | null; gold: number; level: number; /** Ready for the wave. */ go: boolean; /** Gone for good. */ left: boolean }
 
 /** Plain data only: this is exactly what a save file holds. */
 export interface GameState {

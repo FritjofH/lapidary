@@ -203,6 +203,14 @@ export class View {
     return inside(x, y) ? { x, y } : null;
   }
 
+  /** The place on the ground under a screen position, in cells and parts of them. Null beside the board. */
+  groundAt(clientX: number, clientY: number): Point | null {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, 1 - (clientY / innerHeight) * 2), this.camera);
+    const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    return at && inside(Math.round(at.x + MID), Math.round(at.z + MID)) ? { x: at.x + MID, y: at.z + MID } : null;
+  }
+
   toScreen(x: number, y: number) {
     const p = toWorld(x, y, 0.1).project(this.camera);
     return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };

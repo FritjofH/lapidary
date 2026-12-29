@@ -183,6 +183,60 @@ describe('a room with somebody mean in it', () => {
   });
 });
 
+describe('leaving a game that runs', () => {
+  let w: Fake;
+  const begin = (mode: Mode) => { w = new Fake(mode); ['Anna', 'Bob', 'Cleo'].forEach((n) => w.join(n)); w.say('Anna', { t: 'start' }); };
+
+  it('is told to the others at once, and is a move of the game', () => {
+    begin('coop');
+    w.say('Bob', { t: 'leave' });
+    expect(w.last('Anna', 'room')!.room.players[1]).toMatchObject({ here: false, left: true });
+    expect(w.log).toMatchObject([{ seat: 1, move: { type: 'left' } }]);
+    w.drop('Bob');
+    expect(w.log).toHaveLength(1);
+  });
+  it('is for good, unlike a lost connection', () => {
+    begin('coop');
+    w.drop('Cleo');
+    expect(w.last('Anna', 'room')!.room.players[2]).toMatchObject({ here: false, left: false });
+    expect(w.join('Cleo')).toBeNull();
+    w.say('Cleo', { t: 'leave' });
+    w.say('Cleo', { t: 'move', move: { type: 'a' } });
+    w.drop('Cleo');
+    expect(w.join('Cleo')).toMatch(/left/);
+    expect(w.log).toHaveLength(1);
+  });
+  it('does not hold up the end of a wave', () => {
+    begin('coop');
+    w.say('Anna', { t: 'running', wave: 1 });
+    ['Anna', 'Cleo'].forEach((n) => w.say(n, { t: 'rest', wave: 1, print: 'x' }));
+    expect(w.running).toBe(true);
+    w.say('Bob', { t: 'leave' });
+    expect(w.running).toBe(false);
+  });
+  it('is no move in a race', () => {
+    begin('vs');
+    w.say('Bob', { t: 'leave' });
+    expect(w.last('Anna', 'room')!.room.players[1].left).toBe(true);
+    expect(w.log).toEqual([]);
+  });
+  it('cannot be said in the name of the game', () => expect(readMessage('{"t":"move","move":{"type":"left"}}')).toBeNull());
+});
+
+describe('pointing at the board', () => {
+  it('is passed on to the others, and never stored', () => {
+    const w = new Fake('coop');
+    ['Anna', 'Bob', 'Cleo'].forEach((n) => w.join(n)); w.say('Anna', { t: 'start' });
+    const before = w.saves;
+    w.say('Bob', { t: 'point', at: [3.5, 7] });
+    expect([w.last('Anna', 'point'), w.last('Cleo', 'point'), w.last('Bob', 'point')]).toEqual([{ t: 'point', seat: 1, at: [3.5, 7] }, { t: 'point', seat: 1, at: [3.5, 7] }, undefined]);
+    w.say('Bob', { t: 'point', at: null });
+    expect(w.last('Anna', 'point')!.at).toBeNull();
+    expect([w.saves, w.log.length]).toEqual([before, 0]);
+  });
+  it.each(['[1]', '[1,2,3]', '["1",2]', '[-5,2]', '[1,999]', '{}', '"x"'])('is not understood as %s', (at) => expect(readMessage(`{"t":"point","at":${at}}`)).toBeNull());
+});
+
 describe('what a room costs', () => {
   const score = { wave: 4, castle: 90, kills: 0, damage: 0, state: 'playing' as const };
   it('is one stored score for each wave of a race, however often it is told', () => {

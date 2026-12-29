@@ -10,7 +10,7 @@ import './roomPage.css';
 
 const MODES: { mode: Mode; name: string; hint: string }[] = [
   { mode: 'vs', name: 'Race', hint: 'Everyone builds their own maze with the same gems. Whoever gets furthest wins.' },
-  { mode: 'coop', name: 'Together', hint: 'One maze and one vault for all. Everyone places gems of their own, against tougher creatures.' },
+  { mode: 'coop', name: 'Together', hint: 'One maze and one vault for all. Everyone has gems, gold and odds of their own, against tougher creatures.' },
 ];
 
 /** The address that brings a friend straight to a room. */

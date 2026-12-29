@@ -7,7 +7,7 @@ import './standings.css';
 const STATE = { playing: '', won: 'Won', lost: 'Out' };
 
 function row(p: Player, place: number, you: number) {
-  const s = p.score, note = !p.here ? 'Away' : s ? STATE[s.state] : '';
+  const s = p.score, note = p.left ? 'Left' : !p.here ? 'Away' : s ? STATE[s.state] : '';
   return h('li', { class: p.seat === you && 'you' },
     h('span', { class: 'place' }, place), h('b', {}, p.name), h('em', {}, note),
     h('small', {}, s ? `Wave ${s.wave} · vault ${s.castle} · ${num(s.kills)} kills · ${short(s.damage)} damage` : 'Getting ready'));

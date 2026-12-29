@@ -49,7 +49,7 @@ import { openSettings } from './ui/settingsPage';
 import { openStats } from './ui/statsPage';
 
 const SPEEDS = [1, 2, 4];
-const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place' } as const;
+const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place', give: 'keep' } as const;
 
 const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
 
@@ -89,6 +89,8 @@ export class App {
   /** The cell steered with the arrow keys; moving the mouse takes over again. */
   private cursor: Point | null = null;
   private lastMouse: Position | null = null;
+  /** Where a finger was last, for teammates to see. */
+  private tapped: Point | null = null;
   private readonly smooth = new FrameWatch(() => this.view.lowerResolution(), () => this.view.undoLowerResolution());
   private speed = 1;
   private paused = false;
@@ -193,7 +195,7 @@ export class App {
   }
 
   private startRace(link: Link) {
-    const race = new Race(link);
+    const race = new Race(link, (text, tone) => this.hud.toast(text, tone));
     const game = race.game(), isNew = game.state.towers.length === 0;
     this.race = race;
     this.play(game, isNew ? Recorder.fresh(race.slot) : Recorder.resume(race.slot, game));
@@ -214,7 +216,7 @@ export class App {
     this.reset(game);
     this.recorder = recorder;
     this.ui.append(this.floaters.root, this.hud.root, this.book.root);
-    if (this.coop) this.hud.side.prepend(this.coop.panel.root);
+    if (this.coop) { this.hud.side.prepend(this.coop.panel.root); this.floaters.root.after(this.coop.pointers.root); }
     this.view.resetCamera();
     audio.setMood('build');
     this.changed();
@@ -231,7 +233,16 @@ export class App {
 
   private openMenu() {
     audio.play('click');
-    openSettings({ onAbandon: () => { if (!this.race && !this.coop) clearGame(); this.leave(); } });
+    openSettings({ onAbandon: () => this.abandon() });
+  }
+
+  /** A game that got somewhere counts for the wave it reached. */
+  private abandon() {
+    const entry = this.game.state.wave > 1 ? this.entry() : null;
+    if (!this.race && !this.coop) clearGame();
+    this.leave();
+    const { title } = this;
+    if (entry) void sendIn(entry).then((text) => title?.append(h('p', { class: 'notice', role: 'status' }, text)));
   }
 
   /** Back to the title, closing whatever page is open. */
@@ -329,6 +340,7 @@ export class App {
 
   private click(at: Position) {
     this.cursor = null;
+    this.tapped = this.input.mouse ? null : this.view.groundAt(at.x, at.y);
     this.useCell(this.view.pick(at.x, at.y));
   }
 
@@ -476,6 +488,8 @@ export class App {
   }
   private together(coop: Coop, dt: number) {
     coop.advance(dt);
+    const { mouse } = this.input;
+    coop.point(mouse ? this.view.groundAt(mouse.x, mouse.y) : this.tapped, dt, (x, y) => this.view.toScreen(x, y));
     return coop.paused ? 0 : coop.alpha;
   }
 

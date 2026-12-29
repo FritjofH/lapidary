@@ -56,21 +56,22 @@ export function readEntry(text: string): Entry | null {
 const asSent = ({ moves }: Tape): Stamped[] => moves.map(([tick, move], n) => ({ n, tick, seat: 0, move }));
 const isOver = (s: GameState) => s.phase === 'won' || s.phase === 'lost';
 
-/** Plays a game again from its moves. Null when that does not lead to an end. */
+/** Plays a game again from its moves. A game that was abandoned counts for the wave it had reached. Null when not even the first wave was over. */
 export function judge(begin: () => Game, moves: readonly Stamped[], ticks: number): Verdict | null {
-  let first: { castle: number; won: boolean; print: string } | null = null;
-  const look = ({ state: s }: Game) => { if (!first && isOver(s)) first = { castle: s.castle, won: s.phase === 'won', print: fingerprint(s) }; };
+  // The first round tells one game from another, however far each report of it goes.
+  let end: { castle: number; won: boolean } | null = null, print = '';
+  const look = ({ state: s }: Game) => { if (!end && isOver(s)) end = { castle: s.castle, won: s.phase === 'won' }; };
   const copy = new Lockstep(begin, {
     moved: () => {}, send: () => {},
-    tick: (game) => { game.tick(); if (game.combat) game.combat.events.length = 0; look(game); },
+    tick: (game) => { print ||= fingerprint(game.state); game.tick(); if (game.combat) game.combat.events.length = 0; look(game); },
   });
   if (!copy.hear(moves, Math.min(ticks, MOST_TICKS))) return null;
   copy.catchUp();
   const { state: s } = copy.game;
+  if (s.wave === 1 && !isOver(s)) return null;
   // TypeScript cannot see that `look` sets it.
-  const end = first as { castle: number; won: boolean; print: string } | null;
-  if (!end || !isOver(s)) return null;
-  return { game: `${s.seed}.${end.print}`, row: { difficulty: s.difficulty, won: end.won, wave: Math.min(s.wave, WAVES.length), castle: end.castle, kills: s.kills, endless: s.endless ? s.wave : 0 } };
+  const { castle, won } = (end as { castle: number; won: boolean } | null) ?? { castle: s.castle, won: false };
+  return { game: `${s.seed}.${print}`, row: { difficulty: s.difficulty, won, wave: Math.min(s.wave, WAVES.length), castle, kills: s.kills, endless: s.endless ? s.wave : 0 } };
 }
 
 export const judgeAlone = (seed: number, difficulty: Difficulty, tape: Tape) => judge(() => Game.begin(seed, difficulty), asSent(tape), tape.ticks);

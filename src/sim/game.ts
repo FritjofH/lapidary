@@ -7,7 +7,7 @@ import { Combat } from './combat';
 import { noteWave } from './feats';
 import { findRoute, Track } from './grid';
 import { combine, downgrade, keep, merge, place, removeStone, repair, upgradeOdds, isBuilding, wish, type Outcome } from './round';
-import { as, clearScraps, everyoneGoes, finishRound, openSeats, players, setPhase, sit } from './seats';
+import { as, clearScraps, earn, everyoneIsReady, finishRound, give, openSeats, players, setPhase, setReady, sit, sitsHere, standUp } from './seats';
 import { laySlate, moveSlate } from './slates';
 import { swap } from './swap';
 import { newState, type GameState, type Tower } from './state';
@@ -26,6 +26,8 @@ export type Command =
   | { type: 'swap'; id: number; other: number }
   | { type: 'slate'; slate: SlateKind; x: number; y: number }
   | { type: 'moveSlate'; id: number; x: number; y: number }
+  /** Only in a game together: gold for another player. */
+  | { type: 'give'; seat: number; gold: number }
   | { type: 'startWave' };
 
 function goEndless(s: GameState): Outcome {
@@ -50,6 +52,7 @@ const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: E
   swap: (s, c) => swap(s, c.id, c.other),
   slate: (s, c) => laySlate(s, c.slate, c.x, c.y),
   moveSlate: (s, c) => moveSlate(s, c.id, c.x, c.y),
+  give: (s, c) => give(s, c.seat, c.gold),
 };
 
 /** The whole game without any graphics. Everything a player does goes through `dispatch`. */
@@ -94,6 +97,18 @@ export class Game {
     });
   }
 
+  /** A player leaves for good. The others go on as a smaller team. */
+  leave(seat: number): Outcome {
+    const s = this.state;
+    if (!sitsHere(s, seat)) return 'Nobody sits there.';
+    as(s, seat, () => {
+      if (isBuilding(s)) finishRound(s);
+      standUp(s);
+    });
+    if (isBuilding(s) && everyoneIsReady(s)) this.beginWave();
+    return null;
+  }
+
   private run(c: Command): Outcome {
     if (c.type === 'startWave') return this.startWave();
     const move = MOVES[c.type] as (s: GameState, c: Command) => Outcome;
@@ -102,13 +117,17 @@ export class Game {
 
   private startWave(): Outcome {
     if (this.state.phase !== 'ready') return 'Keep a gem before the wave starts.';
+    setReady(this.state);
+    if (everyoneIsReady(this.state)) this.beginWave();
+    return null;
+  }
+
+  private beginWave() {
     const s = this.state;
-    if (!everyoneGoes(s)) return null;
     this.combat = new Combat(s, waveFor(s.wave, s.difficulty, players(s)), new Track(this.route));
     clearScraps(s);
     this.leaksBefore = s.leaks;
     setPhase(s, 'wave');
-    return null;
   }
 
   tick() {
@@ -139,7 +158,7 @@ export class Game {
     const s = this.state, score = Math.round(testScore / players(s)), test = TESTS.indexOf(s.wave), medal = medalFor(test, score);
     s.tests.push(score);
     s.testTimes.push(testTime);
-    if (medal) s.gold += MEDALS[test][medal].gold;
+    if (medal) earn(s, MEDALS[test][medal].gold);
   }
 
   /** The tower that did most in the wave earns an MVP stack. */

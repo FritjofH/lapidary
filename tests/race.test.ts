@@ -5,7 +5,7 @@ import { autoplay } from '../src/sim/autoplay';
 import { Game } from '../src/sim/game';
 
 const player = (seat: number, score: Partial<Score> | null, here = true): Player =>
-  ({ seat, name: `P${seat}`, here, score: score && { wave: 1, castle: 100, kills: 0, damage: 0, state: 'playing', ...score } });
+  ({ seat, name: `P${seat}`, here, left: false, score: score && { wave: 1, castle: 100, kills: 0, damage: 0, state: 'playing', ...score } });
 const order = (...players: Player[]) => standings(players).map((p) => p.seat);
 
 describe('a race', () => {

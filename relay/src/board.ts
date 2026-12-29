@@ -44,8 +44,9 @@ export class Board extends DurableObject<Env> {
 
   private write(list: List, day: string, { names, verdict: { row, game } }: { names: string; verdict: Verdict }) {
     const { sql } = this.ctx.storage;
-    // The same game again can only get longer, in endless mode. Whoever sent it first keeps it.
-    sql.exec(`INSERT INTO scores VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET row = excluded.row, c = excluded.c, f = excluded.f WHERE excluded.c > c`,
+    // The same game again can only have come further: by the rest of a team, or in endless mode. Whoever sent it first keeps it.
+    sql.exec(`INSERT INTO scores VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET row = excluded.row, a = excluded.a, b = excluded.b, c = excluded.c, d = excluded.d, e = excluded.e, f = excluded.f
+      WHERE (excluded.a, excluded.b, excluded.c, excluded.d, excluded.e, excluded.f) > (scores.a, scores.b, scores.c, scores.d, scores.e, scores.f)`,
       list, day, game, names, JSON.stringify(row), ...weigh(row));
     sql.exec('DELETE FROM scores WHERE list = ? AND day = ? AND game NOT IN (SELECT game FROM scores WHERE list = ? AND day = ? ORDER BY a DESC, b DESC, c DESC, d DESC, e DESC, f DESC, rowid LIMIT ?)', list, day, list, day, KEPT);
     sql.exec("DELETE FROM scores WHERE day <> '' AND day < ?", new Date(Date.now() - DAYS_KEPT * DAY).toISOString().slice(0, 10));

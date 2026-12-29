@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newRoom, Room, type Saved, type World } from '../relay/src/room';
 import { Lockstep } from '../src/net/lockstep';
 import { PROTOCOL, readMessage, type FromRelay, type Stamped, type ToRelay } from '../src/net/messages';
+import { judge } from '../src/net/scores';
 import { nextMove } from '../src/sim/bot';
 import { readCommand } from '../src/sim/command';
 import { fingerprint } from '../src/sim/fingerprint';
@@ -124,6 +125,16 @@ describe('a game together over the relay', () => {
     table.playTo(8);
     expectSame(table, 6);
   });
+  it('goes on by itself when a player leaves for good, and scores what the team reached', () => {
+    const table = new Table(3), [a, b, c] = table.players;
+    table.playTo(4);
+    b.say({ t: 'leave' }); b.leave();
+    for (let i = 0; i < 40_000 && a.copy.game.state.wave < 7; i++) table.beat();
+    expect([a.copy.game.state.wave, c.copy.game.state.wave]).toEqual([7, 7]);
+    expect(a.prints.get(6)).toBe(c.prints.get(6));
+    expect(table.again).toBe(0);
+    expect(judge(() => Game.together(SEED, 'normal', 3), table.log, table.saved.tick)!.row).toMatchObject({ won: false, wave: 7 });
+  });
   it('repairs a copy that went wrong', () => {
     const table = new Table(3), [a, b] = table.players;
     table.playTo(3);
@@ -137,7 +148,7 @@ describe('a game together over the relay', () => {
 describe('moves from other computers', () => {
   it.each([
     { type: 'place', x: 1.5, y: 2 }, { type: 'place', x: -1, y: 2 }, { type: 'place', x: '1', y: 2 }, { type: 'constructor' }, { type: 'merge', id: 1, count: 3 },
-    { type: 'wish', target: '__proto__' }, { type: 'slate', slate: 'toString', x: 1, y: 1 }, { type: 'combine', id: 1, recipe: 1e6 }, { type: 'keep' },
+    { type: 'wish', target: '__proto__' }, { type: 'slate', slate: 'toString', x: 1, y: 1 }, { type: 'combine', id: 1, recipe: 1e6 }, { type: 'keep' }, { type: 'give', seat: 9, gold: 1 }, { type: 'give', seat: 1, gold: -5 }, { type: 'give', seat: 1, gold: 0.5 },
   ])('are thrown away when they make no sense: %o', (move) => expect(readCommand(move)).toBeNull());
   it('lose whatever does not belong', () => {
     expect(readCommand({ type: 'keep', id: 3, extra: 'x' })).toEqual({ type: 'keep', id: 3 } satisfies Command);

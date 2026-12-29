@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { isDifficulty, isMode, makeCode, readCode, readMessage, type FromRelay, type Hello, type Stamped, type ToRelay } from '../../src/net/messages';
 import { isDay, isList, LONGEST_ENTRY } from '../../src/net/scores';
 import { Board } from './board';
+import { Bucket } from './bucket';
 import { BEAT_MS, newRoom, Room, wake, type Saved } from './room';
 
 export { Board };
@@ -9,6 +10,8 @@ export { Board };
 const DAY = 24 * 60 * 60 * 1000;
 /** Messages a player may send in a second, and how many can be saved up. */
 const RATE = 20, BURST = 60;
+/** The same for reports of where they point, which the page sends five times a second. */
+const POINTS = 8, POINT_BURST = 30;
 /** Connections to one room, also those that have not said who they are. */
 const MOST_SOCKETS = 12, HELLO_MS = 10_000;
 /** What a connection remembers while the room sleeps. */
@@ -22,7 +25,7 @@ const dice = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 export class GameRoom extends DurableObject<Env> {
   private room: Room | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
-  private readonly allowance = new Map<WebSocket, { left: number; at: number }>();
+  private readonly allowance = new Map<WebSocket, { points: Bucket; rest: Bucket }>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -86,8 +89,9 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   override webSocketMessage(ws: WebSocket, text: string | ArrayBuffer) {
-    const message = this.allowed(ws) ? readMessage(text) : null;
-    if (!message || !this.take(ws, message)) ws.close(1008, 'Not understood');
+    const message = readMessage(text), allowed = this.allowed(ws, message?.t === 'point' ? 'points' : 'rest');
+    const understood = allowed && message && this.take(ws, message);
+    if (!understood) ws.close(1008, 'Not understood');
   }
 
   /** False when the message makes no sense now: one hello for each connection, or a single one could take every seat. */
@@ -124,12 +128,10 @@ export class GameRoom extends DurableObject<Env> {
     }
   }
 
-  private allowed(ws: WebSocket) {
-    const now = Date.now(), a = this.allowance.get(ws) ?? { left: BURST, at: now };
-    a.left = Math.min(BURST, a.left + ((now - a.at) / 1000) * RATE) - 1;
-    a.at = now;
-    this.allowance.set(ws, a);
-    return a.left >= 0;
+  private allowed(ws: WebSocket, kind: 'points' | 'rest') {
+    const buckets = this.allowance.get(ws) ?? { points: new Bucket(POINTS, POINT_BURST), rest: new Bucket(RATE, BURST) };
+    this.allowance.set(ws, buckets);
+    return buckets[kind].take();
   }
 
   override webSocketClose(ws: WebSocket) { this.drop(ws); }

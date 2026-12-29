@@ -1,4 +1,6 @@
-import { Reporter } from './net/race';
+import type { Player, RoomInfo } from './net/messages';
+import { comings } from './net/news';
+import { raceOver, Reporter } from './net/race';
 import type { Link } from './net/link';
 import { clearGame, loadGame, type Slot } from './save';
 import { Game } from './sim/game';
@@ -11,11 +13,13 @@ export class Race {
   readonly panel = new Standings();
   private readonly reporter: Reporter;
   readonly slot: Slot;
+  private players: readonly Player[];
 
-  constructor(readonly link: Link) {
+  constructor(readonly link: Link, private readonly say: (text: string, tone?: 'bad') => void) {
+    this.players = link.room!.players;
     this.slot = `race.${link.code}`;
     this.reporter = new Reporter(link);
-    link.listener = { room: () => this.show(), online: () => { this.reporter.forget(); this.show(); } };
+    link.listener = { room: (room) => { this.look(room); this.show(); }, online: () => { this.reporter.forget(); this.show(); } };
     this.show();
   }
 
@@ -31,6 +35,11 @@ export class Race {
     leaveRoom(this.link);
     clearGame(this.slot);
     this.panel.root.remove();
+  }
+
+  private look({ players }: RoomInfo) {
+    if (!raceOver(this.players)) for (const { line, kind } of comings(this.players, players, this.link.you)) this.say(line, kind === 'back' ? undefined : 'bad');
+    this.players = players;
   }
 
   private show() { this.panel.update(this.link.room!.players, this.link.you, this.link.online); }

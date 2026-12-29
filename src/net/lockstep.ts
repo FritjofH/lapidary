@@ -2,7 +2,7 @@ import { TICK } from '../data/balance';
 import { readCommand } from '../sim/command';
 import { fingerprint } from '../sim/fingerprint';
 import type { Command, Game } from '../sim/game';
-import { SKIP, type Stamped, type ToRelay } from './messages';
+import { LEFT, SKIP, type Stamped, type ToRelay } from './messages';
 
 /** Ticks to stay behind the shared clock at normal speed, so that late news does not make the game stutter. */
 const BUFFER = 4;
@@ -13,9 +13,15 @@ const BUDGET = 14;
 /** With more moves than this still to come, the end of a wave is old news. */
 const OLD = 30;
 
+/** What the relay says about a player: the round goes on without them, or the whole game. */
+export type Absence = typeof SKIP | typeof LEFT;
+const BY_RELAY: Record<string, (game: Game, seat: number) => string | null> = Object.assign(Object.create(null), {
+  [SKIP]: (game: Game, seat: number) => game.skip(seat), [LEFT]: (game: Game, seat: number) => game.leave(seat),
+});
+
 export interface Watcher {
   /** A move was carried out, or refused. `quiet` while the game is catching up. */
-  moved(seat: number, c: Command | null, error: string | null, quiet: boolean): void;
+  moved(seat: number, c: Command | Absence, error: string | null, quiet: boolean): void;
   /** Runs one tick of the game. */
   tick(game: Game, quiet: boolean): void;
   send(m: ToRelay): void;
@@ -99,11 +105,10 @@ export class Lockstep {
   }
 
   private carryOut({ seat, move }: Stamped) {
-    const { game } = this, before = game.state.phase, skipped = move.type === SKIP;
-    const c = skipped ? null : readCommand(move);
-    if (!skipped && !c) return;
-    const error = c ? game.dispatchAs(seat, c) : game.skip(seat);
-    this.watch.moved(seat, c, error, this.quiet);
+    const { game } = this, before = game.state.phase, c = readCommand(move), byRelay = BY_RELAY[move.type];
+    if (!c && !byRelay) return;
+    const error = c ? game.dispatchAs(seat, c) : byRelay(game, seat);
+    this.watch.moved(seat, c ?? (move.type as Absence), error, this.quiet);
     const begins = before !== 'wave' && game.state.phase === 'wave';
     if (begins && this.log.length - this.done < OLD) this.watch.send({ t: 'running', wave: game.state.wave });
   }
