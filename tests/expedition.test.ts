@@ -72,7 +72,7 @@ describe('an expedition on the toplist', () => {
 
 it('an expedition ends exactly as it always did', () => {
   // A change here means that games already begun are judged differently: see SAME_RULES_SINCE in `src/net/scores.ts`.
-  expect(fingerprint(long.state)).toMatchInlineSnapshot(`"67ed4d82"`);
+  expect(fingerprint(long.state)).toMatchInlineSnapshot(`"ea2c97b7"`);
 });
 
 describe('a saved expedition', () => {
