@@ -1,6 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import { isDifficulty, isMode, makeCode, readCode, readMessage, type FromRelay, type Hello, type Stamped, type ToRelay } from '../../src/net/messages';
+import { isDay, isList, LONGEST_ENTRY } from '../../src/net/scores';
+import { Board } from './board';
 import { BEAT_MS, newRoom, Room, type Saved } from './room';
+
+export { Board };
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Messages a player may send in a second, and how many can be saved up. */
@@ -52,6 +56,8 @@ export class GameRoom extends DurableObject<Env> {
     if (this.timer) clearInterval(this.timer);
     this.timer = on ? setInterval(() => this.room?.beat(), BEAT_MS) : null;
   }
+
+  async ticket(key: string) { return this.room?.ticket(key) ?? null; }
 
   /** False when the code is taken. */
   async create(...args: Parameters<typeof newRoom>): Promise<boolean> {
@@ -159,9 +165,31 @@ const roomOf = (env: Env, code: string) => env.ROOMS.get(env.ROOMS.idFromName(co
 
 const LONGEST_REQUEST = 200;
 
+/** Stricter limits for what costs the relay something. */
+async function heavy(request: Request, env: Env, longest: number): Promise<Response | null> {
+  if (!(await env.CREATE.limit({ key: visitor(request.headers.get('CF-Connecting-IP')) })).success) return new Response('Too many requests', { status: 429 });
+  return Number(request.headers.get('Content-Length') ?? Infinity) > longest ? new Response('Too large', { status: 413 }) : null;
+}
+
+const board = (env: Env) => env.BOARD.get(env.BOARD.idFromName('board'));
+
+async function submit(request: Request, env: Env): Promise<Response> {
+  const refused = await heavy(request, env, LONGEST_ENTRY);
+  if (refused) return refused;
+  const place = await board(env).submit(await request.text());
+  return place === null ? new Response('Not a finished game', { status: 400 }) : Response.json({ place });
+}
+
+async function toplist(url: URL, env: Env): Promise<Response> {
+  const list = url.pathname.slice('/scores/'.length), day = url.searchParams.get('day') ?? '';
+  if (!isList(list) || (list === 'daily') !== isDay(day)) return new Response('Not found', { status: 404 });
+  const rows = await board(env).top(list, day);
+  return Response.json(rows.map(({ game: _, ...row }) => row));
+}
+
 async function createRoom(request: Request, env: Env): Promise<Response> {
-  if (!(await env.CREATE.limit({ key: visitor(request.headers.get('CF-Connecting-IP')) })).success) return new Response('Too many rooms', { status: 429 });
-  if (Number(request.headers.get('Content-Length') ?? Infinity) > LONGEST_REQUEST) return new Response('Too large', { status: 413 });
+  const refused = await heavy(request, env, LONGEST_REQUEST);
+  if (refused) return refused;
   const body: unknown = await request.json().catch(() => null), { mode, difficulty } = (body ?? {}) as Record<string, unknown>;
   if (!isMode(mode) || !isDifficulty(difficulty)) return new Response('Bad request', { status: 400 });
   for (let tries = 0; tries < 5; tries++) {
@@ -171,12 +199,21 @@ async function createRoom(request: Request, env: Env): Promise<Response> {
   return new Response('No free code', { status: 503 });
 }
 
+function join(url: URL, request: Request, env: Env): Response | Promise<Response> {
+  const code = readCode(url.pathname), joins = request.headers.get('Upgrade') === 'websocket';
+  return code && joins ? roomOf(env, code).fetch(request) : new Response('Not found', { status: 404 });
+}
+
+const ROUTES: [method: string, path: RegExp, run: (url: URL, request: Request, env: Env) => Response | Promise<Response>][] = [
+  ['POST', /^\/rooms$/, (_, request, env) => createRoom(request, env)],
+  ['GET', /^\/rooms\/[\w-]+$/, join],
+  ['POST', /^\/scores$/, (_, request, env) => submit(request, env)],
+  ['GET', /^\/scores\/\w+$/, (url, _, env) => toplist(url, env)],
+];
+
 function route(request: Request, env: Env): Response | Promise<Response> {
-  const { pathname } = new URL(request.url), code = pathname.startsWith('/rooms/') ? readCode(pathname) : null;
-  const joins = request.headers.get('Upgrade') === 'websocket';
-  if (code && joins) return roomOf(env, code).fetch(request);
-  const creates = pathname === '/rooms' && request.method === 'POST';
-  return creates ? createRoom(request, env) : new Response('Not found', { status: 404 });
+  const url = new URL(request.url), found = ROUTES.find(([method, path]) => method === request.method && path.test(url.pathname));
+  return found ? found[2](url, request, env) : new Response('Not found', { status: 404 });
 }
 
 export default {

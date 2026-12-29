@@ -1,21 +1,26 @@
-import { CASTLE_HP, GEMS_PER_ROUND, MAX_MVP } from '../data/balance';
+import { CASTLE_HP, MAX_MVP } from '../data/balance';
 import { TOWERS } from '../data/towers';
 import type { Game } from './game';
 import { cellIndex, findRoute, isReserved } from './grid';
 import { slateSpot } from './slates';
-import { STONE } from './state';
+import { allSeats, gemsPerRound } from './seats';
+import { STONE, type GameState, type Phase } from './state';
+
+/** New gems of each player, with the phase that player is in. */
+const rounds = (s: GameState): { fresh: number; phase: Phase }[] =>
+  (s.seats ? allSeats(s) : [s]).map(({ phase }, i) => ({ phase, fresh: s.towers.filter((t) => t.fresh && (t.owner ?? 0) === i).length }));
 
 /** Everything that must hold at any moment of any game. Returns the broken rules. */
 export function brokenRules(game: Game): string[] {
   const s = game.state, bad: string[] = [];
   const rule = (ok: boolean, text: string) => { if (!ok) bad.push(text); };
-  const fresh = s.towers.filter((t) => t.fresh).length;
+  const all = gemsPerRound(s);
 
   rule(findRoute(s.cells) !== null, 'the path is sealed');
   rule(s.gold >= 0 && Number.isFinite(s.gold), `gold is ${s.gold}`);
   rule(s.castle >= 0 && Number.isFinite(s.castle), `castle is ${s.castle}`);
   rule(s.phase === 'wave' || s.castle <= CASTLE_HP, `castle is over full: ${s.castle}`);
-  rule(fresh === (s.phase === 'choose' ? GEMS_PER_ROUND : s.phase === 'place' ? Math.min(fresh, GEMS_PER_ROUND - 1) : 0), `${fresh} new gems in phase ${s.phase}`);
+  for (const { fresh, phase } of rounds(s)) rule(fresh === (phase === 'choose' ? all : phase === 'place' ? Math.min(fresh, all - 1) : 0), `${fresh} new gems in phase ${phase}`);
   rule((s.phase === 'lost') === (s.castle === 0), `phase ${s.phase} with castle ${s.castle}`);
   rule(new Set(s.towers.map((t) => t.id)).size === s.towers.length, 'two towers share an id');
   for (const t of s.towers) {

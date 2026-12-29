@@ -15,6 +15,8 @@ export interface Tower {
   kind: string;
   /** Placed this round and not yet chosen. */
   fresh: boolean;
+  /** Whose gem it is while it is fresh, in a game together. */
+  owner?: number;
   mvp: number;
   kills: number;
   waveDamage: number;
@@ -27,6 +29,9 @@ export interface Wish { target: GemType | SlateKind; strength: number }
 
 /** A trap on the path. It keeps the same counts as a tower. */
 export interface Slate extends Tower { kind: SlateKind; power: number }
+
+/** One player's part of a round, in a game together. */
+export interface Seat { phase: Phase; scraps: string[]; wish: Wish | null; /** Ready for the wave. */ go: boolean }
 
 /** Plain data only: this is exactly what a save file holds. */
 export interface GameState {
@@ -62,6 +67,9 @@ export interface GameState {
   feats: Feats;
   /** The date of a daily game, such as 2026-12-29. */
   daily: string | null;
+  /** Only in a game together: everybody's part of the round, and who sits in front of this state now. See `seats.ts`. */
+  seats?: Seat[];
+  at?: number;
 }
 
 export const STONE = -1;
@@ -82,6 +90,7 @@ export function random(s: { rng: number }): number {
 }
 
 /** Dice for one gem. They depend on nothing the player does, so one seed brings everyone the same gems. */
-export const gemDice = ({ seed, wave }: GameState, index: number) => ({ rng: (seed + Math.imul(wave, 0x9e3779b1) + Math.imul(index, 0x85ebca77)) >>> 0 });
+export const gemDice = ({ seed, wave, at = 0 }: GameState, index: number) =>
+  ({ rng: (seed + Math.imul(wave, 0x9e3779b1) + Math.imul(index, 0x85ebca77) + Math.imul(at, 0xc2b2ae3d)) >>> 0 });
 
 export const towerById = (s: GameState, id: number) => s.towers.find((t) => t.id === id);

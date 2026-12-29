@@ -1,5 +1,5 @@
 import { RECIPES, TOWERS } from '../data/towers';
-import { progress } from '../sim/recipes';
+import { poolOf, progress } from '../sim/recipes';
 import type { GameState } from '../sim/state';
 
 export type RecipeFilter = 'all' | 'close' | 'started';
@@ -64,7 +64,7 @@ function rank(state: GameState, recipe: number): RankedRecipe {
   if (isHidden(out)) return { recipe, out, hidden: true, parts: [], missing: null, fresh: false };
   const kept = progress(state, recipe, false), now = progress(state, recipe, true);
   const fresh = now.missing < kept.missing, best = fresh ? now : kept;
-  const pool = state.towers.filter((t) => t.fresh === fresh);
+  const pool = poolOf(state, fresh);
   const parts = RECIPES[recipe].in.map((kind, i) => {
     if (!best.have[i]) return { kind, towerId: null };
     const [tower] = pool.splice(pool.findIndex((t) => t.kind === kind), 1);

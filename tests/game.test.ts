@@ -56,7 +56,7 @@ describe('round', () => {
     const id = g.state.towers[2].id;
     expect(g.dispatch({ type: 'keep', id })).toBeNull();
     expect(g.state.towers.map((t) => t.id)).toEqual([id]);
-    expect(g.state.cells.filter((c) => c === -1)).toHaveLength(GEMS_PER_ROUND - 1);
+    expect(g.state.cells.filter((c) => c === -1)).toHaveLength(GEMS_PER_ROUND[0] - 1);
     expect(g.state.phase).toBe('ready');
   });
   it('merges two identical gems one step up and four two steps up', () => {

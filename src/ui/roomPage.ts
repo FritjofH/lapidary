@@ -1,5 +1,6 @@
 import { DIFFICULTIES, DIFFICULTY_ORDER, type Difficulty } from '../data/difficulty';
 import { createRoom, Link } from '../net/link';
+import { forgetSeat } from '../net/me';
 import { MOST_PLAYERS, readCode, type Mode, type RoomInfo } from '../net/messages';
 import { h, openPage } from './dom';
 import { nameField } from './nameField';
@@ -9,13 +10,22 @@ import './roomPage.css';
 
 const MODES: { mode: Mode; name: string; hint: string }[] = [
   { mode: 'vs', name: 'Race', hint: 'Everyone builds their own maze with the same gems. Whoever gets furthest wins.' },
+  { mode: 'coop', name: 'Together', hint: 'One maze and one vault for all. Everyone places gems of their own, against tougher creatures.' },
 ];
 
 /** The address that brings a friend straight to a room. */
 export const inviteLink = (code: string) => `${location.origin}${location.pathname}#${code}`;
 export const invitedTo = () => readCode(location.hash);
 const showInAddress = (code: string | null) => history.replaceState(null, '', code ? `#${code}` : location.pathname + location.search);
-export const leaveAddress = () => showInAddress(null);
+const leaveAddress = () => showInAddress(null);
+
+/** Gives up the seat in a room for good. */
+export function leaveRoom(link: Link) {
+  link.send({ t: 'leave' });
+  link.close();
+  forgetSeat(link.code);
+  leaveAddress();
+}
 
 function copyButton(text: string) {
   const button = h('button', { type: 'button', onclick: () => { navigator.clipboard.writeText(text).then(() => { button.textContent = 'Copied'; }, () => { button.textContent = 'Could not copy'; }); } }, 'Copy link');

@@ -4,6 +4,7 @@ import { CASTLE_HP, REPAIR_HP, repairCost, SIZE, swapCost, WAYPOINTS, type Point
 import { slateCost } from '../data/slates';
 import { canBuild, cellIndex, inside, isReserved } from './grid';
 import { progress, recipesFor } from './recipes';
+import { ownGems } from './seats';
 import { isBuilding, levelCost, mergeResult } from './round';
 import { slateOffers, slateSpot } from './slates';
 import type { GameState, Tower } from './state';
@@ -109,7 +110,7 @@ function choices(s: GameState, t: Tower): { command: Command; kind: string }[] {
 
 function choose(s: GameState, style: BotStyle): Command {
   const value = (kind: string) => power(kind) + (style !== 'naive' ? partValue(s, kind) : 0);
-  const list = s.towers.filter((t) => t.fresh).flatMap((t) => choices(s, t));
+  const list = ownGems(s).flatMap((t) => choices(s, t));
   return list.reduce((a, b) => (value(b.kind) > value(a.kind) ? b : a)).command;
 }
 

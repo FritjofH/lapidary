@@ -6,7 +6,8 @@ import { extraAfter, isWild, waveFor, WAVES, type Wave } from '../data/waves';
 import { Combat } from './combat';
 import { noteWave } from './feats';
 import { findRoute, Track } from './grid';
-import { combine, downgrade, keep, merge, place, removeStone, repair, upgradeOdds, wish, type Outcome } from './round';
+import { combine, downgrade, keep, merge, place, removeStone, repair, upgradeOdds, isBuilding, wish, type Outcome } from './round';
+import { as, clearScraps, everyoneGoes, finishRound, openSeats, players, setPhase, sit } from './seats';
 import { laySlate, moveSlate } from './slates';
 import { swap } from './swap';
 import { newState, type GameState, type Tower } from './state';
@@ -31,16 +32,16 @@ function goEndless(s: GameState): Outcome {
   if (s.phase !== 'won') return 'Win the game first.';
   s.endless = true;
   s.wave++;
-  s.phase = 'place';
+  setPhase(s, 'place');
   return null;
 }
 
 const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: Extract<Command, { type: K }>) => Outcome } = {
-  place: (s, c) => place(s, c.x, c.y),
+  place,
   keep: (s, c) => keep(s, c.id),
   merge: (s, c) => merge(s, c.id, c.count),
   combine: (s, c) => combine(s, c.id, c.recipe),
-  removeStone: (s, c) => removeStone(s, c.x, c.y),
+  removeStone,
   upgradeOdds,
   wish: (s, c) => wish(s, c.target),
   downgrade: (s, c) => downgrade(s, c.id),
@@ -62,6 +63,14 @@ export class Game {
 
   static begin(seed: number, difficulty: Difficulty) { return new Game(seed, newState(seed, difficulty)); }
 
+  /** A game for several players, seen from the place of one of them. */
+  static together(seed: number, difficulty: Difficulty, seats: number, at = 0) {
+    const game = Game.begin(seed, difficulty);
+    openSeats(game.state, seats);
+    sit(game.state, at);
+    return game;
+  }
+
   /** Saves are only taken between waves, so there is never a fight to restore. */
   static load(state: GameState) { return new Game(state.seed, state); }
 
@@ -73,6 +82,18 @@ export class Game {
     return outcome;
   }
 
+  /** A move of one of several players. */
+  dispatchAs(seat: number, c: Command): Outcome { return as(this.state, seat, () => this.dispatch(c)); }
+
+  /** Goes on without a player who is away. */
+  skip(seat: number): Outcome {
+    return as(this.state, seat, () => {
+      if (!isBuilding(this.state)) return 'The wave runs already.';
+      if (this.state.phase !== 'ready') finishRound(this.state);
+      return this.startWave();
+    });
+  }
+
   private run(c: Command): Outcome {
     if (c.type === 'startWave') return this.startWave();
     const move = MOVES[c.type] as (s: GameState, c: Command) => Outcome;
@@ -82,22 +103,23 @@ export class Game {
   private startWave(): Outcome {
     if (this.state.phase !== 'ready') return 'Keep a gem before the wave starts.';
     const s = this.state;
-    this.combat = new Combat(s, waveFor(s.wave, s.difficulty), new Track(this.route));
-    s.scraps = [];
+    if (!everyoneGoes(s)) return null;
+    this.combat = new Combat(s, waveFor(s.wave, s.difficulty, players(s)), new Track(this.route));
+    clearScraps(s);
     this.leaksBefore = s.leaks;
-    s.phase = 'wave';
+    setPhase(s, 'wave');
     return null;
   }
 
   tick() {
     if (!this.combat || this.state.phase !== 'wave') return;
     this.combat.tick();
-    if (this.state.castle <= 0) this.state.phase = 'lost';
+    if (this.state.castle <= 0) setPhase(this.state, 'lost');
     else if (this.combat.done) this.endWave();
   }
 
   /** What is being fought, or comes next. */
-  get wave(): Wave { return this.state.phase === 'wave' && this.combat ? this.combat.wave : waveFor(this.state.wave, this.state.difficulty); }
+  get wave(): Wave { return this.state.phase === 'wave' && this.combat ? this.combat.wave : waveFor(this.state.wave, this.state.difficulty, players(this.state)); }
 
   /** The kind of a fight that is not a wave of its own, while it lasts. */
   get extra() { const { kind } = this.wave; return isWild(kind) ? null : kind; }
@@ -106,7 +128,7 @@ export class Game {
   get testing() { return this.extra === 'test'; }
 
   private endWave() {
-    const s = this.state, { extra } = this, next = extra ? null : extraAfter(s.wave, s.difficulty);
+    const s = this.state, { extra } = this, next = extra ? null : extraAfter(s.wave, s.difficulty, players(s));
     if (extra === 'test') this.scoreTest(this.combat!);
     else if (!extra) this.award();
     if (next) this.combat = new Combat(s, next, new Track(this.route));
@@ -114,7 +136,7 @@ export class Game {
   }
 
   private scoreTest({ testScore, testTime }: Combat) {
-    const s = this.state, score = Math.round(testScore), test = TESTS.indexOf(s.wave), medal = medalFor(test, score);
+    const s = this.state, score = Math.round(testScore / players(s)), test = TESTS.indexOf(s.wave), medal = medalFor(test, score);
     s.tests.push(score);
     s.testTimes.push(testTime);
     if (medal) s.gold += MEDALS[test][medal].gold;
@@ -133,8 +155,8 @@ export class Game {
     const s = this.state;
     for (const t of s.towers) t.cooldown = 0;
     s.castle = Math.min(s.castle, CASTLE_HP);
-    if (s.wave === WAVES.length) { s.phase = 'won'; return; }
+    if (s.wave === WAVES.length) { setPhase(s, 'won'); return; }
     s.wave++;
-    s.phase = 'place';
+    setPhase(s, 'place');
   }
 }

@@ -1,3 +1,4 @@
+import { isTape, type Tape } from './net/scores';
 import { CASTLE_HP, MAX_MVP, MAX_WISH, ODDS, SIZE } from './data/balance';
 import { DIFFICULTIES, DIFFICULTY_ORDER, type Difficulty } from './data/difficulty';
 import { SLATES } from './data/slates';
@@ -92,6 +93,20 @@ export function saveGame(state: GameState, slot: Slot = ''): void {
 
 export function clearGame(slot: Slot = ''): void {
   try { localStorage.removeItem(slotKey(slot)); } catch { /* Blocked storage holds nothing to clear. */ }
+}
+
+/** The moves behind a save, and the fingerprint of the state they lead to. */
+export interface StoredTape { print: string; tape: Tape }
+const tapeKey = (slot: Slot) => `${slotKey(slot)}.moves`;
+export const writeTape = (slot: Slot, stored: StoredTape) => write(tapeKey(slot), stored);
+export function clearTape(slot: Slot) {
+  try { localStorage.removeItem(tapeKey(slot)); } catch { /* Blocked storage holds nothing to clear. */ }
+}
+export function readTape(slot: Slot): StoredTape | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(tapeKey(slot)) ?? 'null') as StoredTape | null;
+    return typeof v?.print === 'string' && isTape(v.tape) ? v : null;
+  } catch { return null; }
 }
 
 /** Games saved by an older version lack what was added since. */

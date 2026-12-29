@@ -4,6 +4,7 @@ import { DIFFICULTIES } from '../data/difficulty';
 import { TOWERS } from '../data/towers';
 import { KIND_INFO, WAVES } from '../data/waves';
 import { bestEndless, history, testResults } from '../history';
+import { players } from '../sim/seats';
 import { recordResult, results } from '../save';
 import type { GameState, Tower } from '../sim/state';
 import { h, markup, openPage } from './dom';
@@ -52,6 +53,9 @@ function verdict(s: GameState) {
   return s.wave === WAVES.length ? `${KIND_INFO.final.name} reached the vault, one fight short of victory.` : `Wave ${s.wave} of ${WAVES.length} broke through.`;
 }
 
+/** Games together are not compared with those a player won alone. */
+const teamSummary = (s: GameState) => h('div', { class: 'summary', tabindex: -1 }, h('p', { class: 'lead' }, s.endless ? `Your team held ${s.wave - 1} waves.` : verdict(s)));
+
 function summary(s: GameState) {
   const { best } = recordResult(s), top = results()[0];
   return h('div', { class: 'summary', tabindex: -1 },
@@ -66,7 +70,7 @@ function damageTests(s: GameState) {
 }
 
 /** Without `onAgain` there is no second try, as in a race, whose standings then go in `standings`. */
-interface EndActions { onAgain?: () => void; standings?: HTMLElement; onMenu: () => void; onEndless: () => void }
+interface EndActions { onAgain?: () => void; standings?: HTMLElement; /** What the toplist said. */ toplist?: Promise<string>; onMenu: () => void; onEndless: () => void }
 
 /** The latest try, ready to send to a friend. */
 function dailyResult(date: string) {
@@ -75,6 +79,12 @@ function dailyResult(date: string) {
   const line = dailyLine(date, last, games.length);
   const copy = h('button', { onclick: () => { navigator.clipboard.writeText(line).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Could not copy'; }); } }, 'Copy result');
   return h('section', { class: 'daily' }, h('p', { class: 'seed-number' }, line), copy);
+}
+
+function placeLine(answer: Promise<string>) {
+  const line = h('p', { class: 'best', role: 'status' });
+  void answer.then((text) => { line.textContent = text; });
+  return line;
 }
 
 function choices({ phase, endless }: GameState, actions: EndActions, press: (run: () => void) => void) {
@@ -87,13 +97,15 @@ function choices({ phase, endless }: GameState, actions: EndActions, press: (run
     won && h('p', { class: 'dim' }, 'Your win is safe. Keep going in endless mode, where every wave is tougher, and see how far this maze gets.'));
 }
 
+/** Returns a function that closes the page and does nothing else. */
 export function openEnd(state: GameState, actions: EndActions): () => void {
   const won = state.phase === 'won';
   let next = actions.onMenu;
-  const top = state.endless ? endlessSummary(state) : summary(state);
+  const top = players(state) > 1 ? teamSummary(state) : state.endless ? endlessSummary(state) : summary(state);
   const press = (run: () => void) => { next = run; close(); };
   const content = h('div', { class: `end ${won ? 'won' : 'lost'}` },
     top,
+    actions.toplist && placeLine(actions.toplist),
     actions.standings,
     h('dl', {},
       stat('Wave reached', state.endless ? String(state.wave) : `${state.wave} of ${WAVES.length}`), stat('Kills', num(state.kills)),
@@ -107,5 +119,5 @@ export function openEnd(state: GameState, actions: EndActions): () => void {
   const close = openPage(won ? 'The vault is safe' : 'The vault has fallen', content, { width: '560px', onClose: () => next() });
   // A key still held from the fight must not press a button here.
   top.focus();
-  return close;
+  return () => press(() => {});
 }

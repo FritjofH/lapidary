@@ -26,6 +26,18 @@ A gem tower defence for the browser, after Gem TD. Place five random gems, keep 
 
 Tower stats and recipes are based on the unofficial Dota 2 data at clementbera.github.io. Odds, costs, waves, slates, armour types and the map are our own.
 
+## Playing with others
+
+`relay/` is a small Cloudflare Worker. A room is one Durable Object, found by a code such as RUBY-482107.
+
+- **Race**: everybody plays the same seed in their own browser. Only scores go through the relay.
+- **Together**: the relay puts all moves in one order and runs the clock. Every browser plays the same game from them (`src/net/lockstep.ts`), and compares a fingerprint after each wave.
+- **Toplist**: a finished game is sent as its moves. The relay plays it again and works out the score itself (`src/net/scores.ts`), so a score cannot be made up.
+
+To try it here: `cd relay`, `npm ci`, `npx wrangler types` and `npm run dev`, and then `npm run dev` for the game.
+
+The relay holds the rules of the game too. After a change to `src/sim` or `src/data`, raise `PROTOCOL` in `src/net/messages.ts` and deploy the relay together with the page. There are no secrets in this project: the address of the relay is public, and the page gets it from the build setting `VITE_RELAY`.
+
 ## Rules in the data
 
 - `difficulty.ts`: four levels that change health, armour and speed. Games and saves from before they existed count as Normal.

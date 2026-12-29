@@ -11,7 +11,8 @@ class Fake implements World {
   constructor(mode: Mode) { this.saved = newRoom('RUBY-1234', mode, 'normal', 7); this.room = new Room(this.saved, this); }
   send(k: string, m: FromRelay) { if (this.here_.has(k)) this.got.set(k, [...(this.got.get(k) ?? []), structuredClone(m)]); }
   here() { return this.here_; }
-  save() {}
+  saves = 0;
+  save() { this.saves++; }
   append(m: Stamped) { this.log.push(m); }
   movesFrom(n: number) { return this.log.slice(n); }
   clock(on: boolean) { this.running = on; }
@@ -157,6 +158,14 @@ describe('a room with somebody mean in it', () => {
     for (let i = 0; i < 6000; i++) w.say('Bob', { t: 'move', move: { type: 'x' } });
     expect(w.log.length).toBeLessThanOrEqual(5000);
   });
+  it('skips only players who are away, and only by the word of the relay', () => {
+    w.say('Anna', { t: 'skip', seat: 1 });
+    expect(w.log).toEqual([]);
+    w.drop('Bob');
+    w.say('Anna', { t: 'skip', seat: 1 });
+    expect(w.log).toMatchObject([{ seat: 1, move: { type: 'skip' } }]);
+    expect(readMessage('{"t":"move","move":{"type":"skip"}}')).toBeNull();
+  });
   it('stops the clock of a wave that never ends', () => {
     w.say('Bob', { t: 'running', wave: 1 });
     for (let i = 0; i < 40 * 60 * 10 && w.running; i++) w.room.beat();
@@ -171,6 +180,20 @@ describe('a room with somebody mean in it', () => {
     expect(w.names()).toEqual(['Anna', 'Cleo']);
     expect(w.closed).toEqual([key('Bob')]);
     expect(w.join('Bob')).toMatch(/removed/);
+  });
+});
+
+describe('what a room costs', () => {
+  const score = { wave: 4, castle: 90, kills: 0, damage: 0, state: 'playing' as const };
+  it('is one stored score for each wave of a race, however often it is told', () => {
+    const w = new Fake('vs');
+    w.join('Anna'); w.join('Bob'); w.say('Anna', { t: 'start' });
+    const before = w.saves;
+    for (let kills = 0; kills < 100; kills++) w.say('Bob', { t: 'score', score: { ...score, kills } });
+    expect(w.saves - before).toBe(1);
+    expect(w.last('Anna', 'room')!.room.players[1].score!.kills).toBe(99);
+    w.say('Bob', { t: 'score', score: { ...score, state: 'lost' } });
+    expect(w.saves - before).toBe(2);
   });
 });
 

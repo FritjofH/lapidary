@@ -96,7 +96,11 @@ function makeWave(n: number): WildWave {
 export const WAVES: WildWave[] = Array.from({ length: WAVE_COUNT }, (_, i) => makeWave(i + 1));
 
 /** A wave as a difficulty makes it. Past the last one come the waves of endless mode. */
-export const waveFor = (n: number, difficulty: Difficulty): Wave => toughen(WAVES[n - 1] ?? makeWave(n), n, difficulty);
+export const waveFor = (n: number, difficulty: Difficulty, players = 1): Wave => healthier(toughen(WAVES[n - 1] ?? makeWave(n), n, difficulty), TEAM_HP[players - 1]);
+
+/** Health of creatures for 1, 2, 3 and 4 players. Fitted with bots, so that a team wins about as often as one player alone. */
+const TEAM_HP = [1, 2.6, 4, 5];
+const healthier = <W extends Wave>(w: W, times: number): W => ({ ...w, hp: Math.round(w.hp * times) });
 
 function toughen<W extends Wave>(w: W, n: number, difficulty: Difficulty): W {
   const d = DIFFICULTIES[difficulty], hasty = n >= HASTE_FROM && w.kind !== 'flying';
@@ -110,13 +114,13 @@ export const testWave = (n: number): Wave => ({ kind: 'test', count: 1, hp: MEDA
  * Comes after one wave, and runs lap after lap. Each time it reaches the vault it takes `leak`, gets back the share `heal`
  * of its health on the first `heals` laps, and loses `wear` armour, also below zero, so that a weak maze is not at it for ever.
  */
-export const PACKRAT = { after: 25, hp: 45000, leak: 5, heals: 2, heal: 0.1, wear: 5, bounty: 60 };
+export const PACKRAT = { after: 25, hp: 45000, leak: 5, heals: 2, heal: 0.1, wear: 5, bounty: 60, /** More health for each player after the first: their longer maze already makes the chase longer. */ mate: 0.5 };
 const packratWave: Wave = {
   kind: 'packrat', count: 1, hp: PACKRAT.hp, speed: 2.2, armor: 10, magic: 0.1, bounty: PACKRAT.bounty, leak: PACKRAT.leak, gap: 1, coat: ARMOR_OF.packrat, gilded: false,
 };
 
-/** The fight that follows a wave at once, if there is one. */
-export function extraAfter(n: number, difficulty: Difficulty): Wave | null {
-  if (TESTS.includes(n)) return testWave(n);
-  return n === PACKRAT.after ? toughen(packratWave, n, difficulty) : null;
+/** The fight that follows a wave at once, if there is one. It grows with the number of players. */
+export function extraAfter(n: number, difficulty: Difficulty, players = 1): Wave | null {
+  if (TESTS.includes(n)) return healthier(testWave(n), players);
+  return n === PACKRAT.after ? healthier(toughen(packratWave, n, difficulty), 1 + PACKRAT.mate * (players - 1)) : null;
 }

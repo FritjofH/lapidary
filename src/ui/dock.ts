@@ -1,5 +1,5 @@
 import { ARMOR_NAMES, ATTACK_NAMES, FINAL_COATS, matchOf, type AttackType } from '../data/armor';
-import { CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, MAX_WISH, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
+import { CASTLE_HP, DOWNGRADE_COST, MAX_WISH, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
 import { SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../data/slates';
 import { GEM_NAMES, GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/towers';
 import { extraAfter, GILDED, KIND_INFO, waveFor, type Wave } from '../data/waves';
@@ -7,11 +7,14 @@ import type { Laying } from '../preview';
 import type { Command } from '../sim/game';
 import { progress, recipesFor } from '../sim/recipes';
 import { canWish, isBuilding, mergeResult } from '../sim/round';
+import { gemsPerRound, isOwn, ownGems, players } from '../sim/seats';
 import { slateOffers } from '../sim/slates';
 import type { GameState, Tower, Wish } from '../sim/state';
 import { describeSlate, describeTower } from './describe';
 import { h, markup } from './dom';
 import { towerIcon } from './icons';
+
+const COUNTED: Record<number, string> = { 3: 'three', 4: 'four', 5: 'five' };
 
 export interface DockActions {
   send(c: Command): void;
@@ -47,6 +50,8 @@ function wishLine({ target, strength }: Wish) {
   return `You wished for ${wishName(target)}: ${share}${strength === MAX_WISH ? ', one quality better' : ''}.`;
 }
 
+const roundHint = ({ wish }: GameState) => (wish ? wishLine(wish) : 'Each one is random. You keep one; the rest turn to stone.');
+
 const priced = (label: string, cost: number) => [h('span', {}, label), h('small', { class: 'cost' }, `${cost} gold`)];
 
 export interface Choice { label: string; command: Command; kind?: string; special?: boolean; minor?: boolean; key?: string }
@@ -70,7 +75,7 @@ const downgradeChoice = (t: Tower): Choice[] => (TOWERS[t.kind].gem!.quality ===
 
 /** What the player can do with a gem of this round, or with a kept gem that completes a recipe. */
 export function choices(s: GameState, t: Tower): Choice[] {
-  if (t.fresh) return s.phase === 'choose' ? [...freshChoices(s, t), ...recipeChoices(s, t), ...downgradeChoice(t)] : [];
+  if (t.fresh) return s.phase === 'choose' && isOwn(s, t) ? [...freshChoices(s, t), ...recipeChoices(s, t), ...downgradeChoice(t)] : [];
   return isBuilding(s) ? recipeChoices(s, t) : [];
 }
 
@@ -84,7 +89,7 @@ export class Dock {
 
   draw(s: GameState, selected: number | null) {
     const scroll = this.root.querySelector('.hand')?.scrollLeft ?? 0;
-    const fresh = s.towers.filter((t) => t.fresh);
+    const fresh = ownGems(s);
     if (s.phase === 'place') {
       this.root.replaceChildren(...this.placePrompt(s, fresh));
     } else if (s.phase === 'choose') {
@@ -96,14 +101,14 @@ export class Dock {
   }
 
   private placePrompt(s: GameState, fresh: Tower[]) {
-    const left = GEMS_PER_ROUND - fresh.length, cost = wishCost(s.wave, (s.wish?.strength ?? 0) + 1);
+    const all = gemsPerRound(s), left = all - fresh.length, cost = wishCost(s.wave, (s.wish?.strength ?? 0) + 1);
     this.wishing &&= canWish(s) && s.wish === null;
     return [
       this.wishing && this.wishRow(s, cost),
       h('div', { class: 'prompt panel' },
-        h('div', {}, h('b', {}, left === GEMS_PER_ROUND ? 'Place five gems' : `${left} more to place`),
-          h('small', {}, s.wish ? wishLine(s.wish) : 'Each one is random. You keep one; the rest turn to stone.')),
-        h('div', { class: 'sockets' }, ...Array.from({ length: GEMS_PER_ROUND }, (_, i) => h('span', { class: fresh[i] && 'full' }, fresh[i] && icon(fresh[i].kind, 26)))),
+        h('div', {}, h('b', {}, left === all ? `Place ${COUNTED[all]} gems` : `${left} more to place`),
+          h('small', {}, roundHint(s))),
+        h('div', { class: 'sockets' }, ...Array.from({ length: all }, (_, i) => h('span', { class: fresh[i] && 'full' }, fresh[i] && icon(fresh[i].kind, 26)))),
         this.wishButton(s, cost),
         this.repairButton(s)),
     ].filter((e) => e !== false);
@@ -130,7 +135,7 @@ export class Dock {
   }
 
   private readyPrompt(s: GameState) {
-    const wave = waveFor(s.wave, s.difficulty), kind = KIND_INFO[wave.kind], offers = slateOffers(s), cost = slateCost(s.slates.length), then = extraAfter(s.wave, s.difficulty);
+    const wave = waveFor(s.wave, s.difficulty, players(s)), kind = KIND_INFO[wave.kind], offers = slateOffers(s), cost = slateCost(s.slates.length), then = extraAfter(s.wave, s.difficulty, players(s));
     return [
       offers.length > 0 && h('div', { class: 'prompt panel slates' },
         h('small', {}, 'Your leftover gems can make a slate, a trap for the path.'),
@@ -138,8 +143,13 @@ export class Dock {
       h('div', { class: 'prompt panel' },
         h('div', {}, h('b', {}, wave.count === 1 ? `Next: ${kind.name}` : `Next: ${wave.count} ${wave.gilded ? 'gilded ' : ''}${kind.name}`), h('small', {}, wave.gilded ? `Tougher than usual, but worth ${GILDED.bounty} times the gold. ${kind.hint}` : kind.hint), h('small', { class: 'armor' }, armorLine(wave)), then && h('small', { class: 'then' }, `Right after it: ${KIND_INFO[then.kind].name}`)),
         this.repairButton(s),
-        h('button', { class: 'primary', onclick: () => this.on.send({ type: 'startWave' }) }, 'Start wave ', h('kbd', { style: 'color:inherit;border-color:#0004' }, 'Space'))),
+        this.startButton(s)),
     ].filter((e) => e !== false);
+  }
+
+  private startButton({ seats, at }: GameState) {
+    if (seats?.[at!].go) return h('b', {}, 'Waiting for the others');
+    return h('button', { class: 'primary', onclick: () => this.on.send({ type: 'startWave' }) }, seats ? 'Ready ' : 'Start wave ', h('kbd', { style: 'color:inherit;border-color:#0004' }, 'Space'));
   }
 
   private card(s: GameState, t: Tower, index: number, on: boolean) {

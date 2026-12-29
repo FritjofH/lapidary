@@ -1,9 +1,11 @@
-import { CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, LEVEL_COST, MAX_MVP, MAX_QUALITY, MAX_WISH, ODDS, REPAIR_HP, repairCost, WISH_CHANCE, wishCost } from '../data/balance';
+import { CASTLE_HP, DOWNGRADE_COST, LEVEL_COST, MAX_MVP, MAX_QUALITY, MAX_WISH, ODDS, REPAIR_HP, repairCost, WISH_CHANCE, wishCost, type Point } from '../data/balance';
 import { SLATES, type SlateKind } from '../data/slates';
 import { GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/towers';
+import { petrify } from './cells';
 import { canBuild, cellIndex, inside } from './grid';
 import { noteGem } from './feats';
 import { ingredients } from './recipes';
+import { gemsPerRound, isOwn, ownGems } from './seats';
 import { gemDice, random, STONE, towerById, type GameState, type Tower } from './state';
 import { count } from './tally';
 
@@ -22,12 +24,12 @@ const isGem = (v: string): v is GemType => (GEM_TYPES as readonly string[]).incl
 /** The gem a wish brings next. For a slate that is the first of its gems this round still lacks. */
 function wishedGem(s: GameState, target: GemType | SlateKind): GemType {
   if (isGem(target)) return target;
-  const { gems } = SLATES[target], have = s.towers.filter((t) => t.fresh).map((t) => TOWERS[t.kind].gem!.type);
+  const { gems } = SLATES[target], have = ownGems(s).map((t) => TOWERS[t.kind].gem!.type);
   return gems.find((g) => !have.includes(g)) ?? gems[0];
 }
 
 function rollGem(s: GameState): string {
-  const dice = gemDice(s, s.towers.filter((t) => t.fresh).length);
+  const dice = gemDice(s, ownGems(s).length);
   const luck = random(dice), any = GEM_TYPES[Math.floor(random(dice) * GEM_TYPES.length)];
   const granted = s.wish !== null && luck < WISH_CHANCE[s.wish.strength - 1] ? wishedGem(s, s.wish.target) : null;
   let roll = random(dice) * 100;
@@ -41,38 +43,35 @@ function rollGem(s: GameState): string {
 /** Slates do not block the way, but nothing can be built on one. */
 export const canPlace = (s: GameState, x: number, y: number) => (s.slates.some((o) => o.x === x && o.y === y) ? 'occupied' : canBuild(s.cells, x, y));
 
-export function place(s: GameState, x: number, y: number): Outcome {
+export function place(s: GameState, { x, y }: Point): Outcome {
   if (s.phase !== 'place') return s.phase === 'choose' ? 'Choose a gem to keep first.' : 'You can only place gems between waves.';
   const error = canPlace(s, x, y);
   if (error) return BUILD_ERRORS[error];
   const tower: Tower = {
     id: s.nextId++, x, y, kind: rollGem(s), fresh: true, mvp: 0, kills: 0, waveDamage: 0, totalDamage: 0, cooldown: 0,
   };
+  if (s.seats) tower.owner = s.at;
   s.towers.push(tower);
   s.cells[cellIndex(x, y)] = tower.id;
-  if (s.towers.filter((t) => t.fresh).length === GEMS_PER_ROUND) s.phase = 'choose';
+  if (ownGems(s).length === gemsPerRound(s)) s.phase = 'choose';
   return null;
-}
-
-function petrify(s: GameState, gone: Tower[]) {
-  for (const t of gone) s.cells[cellIndex(t.x, t.y)] = STONE;
-  s.towers = s.towers.filter((t) => !gone.includes(t));
 }
 
 /** Ends the choice. Gems that were neither kept nor used up are left as scraps. */
 function settle(s: GameState, kept: Tower, used: Tower[] = []) {
-  const stones = s.towers.filter((t) => t.fresh && t !== kept);
+  const stones = ownGems(s).filter((t) => t !== kept);
   s.scraps = stones.filter((t) => !used.includes(t)).map((t) => t.kind);
   s.wish = null;
   petrify(s, stones);
   kept.fresh = false;
+  delete kept.owner;
   s.phase = 'ready';
 }
 
 function chosen(s: GameState, id: number): Tower | string {
-  if (s.phase !== 'choose') return 'Place all five gems first.';
+  if (s.phase !== 'choose') return 'Place all your gems first.';
   const tower = towerById(s, id);
-  return tower?.fresh ? tower : 'Choose one of the five new gems.';
+  return tower && isOwn(s, tower) ? tower : 'Choose one of your new gems.';
 }
 
 export function keep(s: GameState, id: number): Outcome {
@@ -85,8 +84,8 @@ export function keep(s: GameState, id: number): Outcome {
 /** What merging `count` copies gives, or null if this round does not allow it. */
 export function mergeResult(s: GameState, tower: Tower, count: 2 | 4): string | null {
   const gem = TOWERS[tower.kind].gem;
-  if (!tower.fresh || !gem || gem.quality >= MAX_QUALITY) return null;
-  if (s.towers.filter((t) => t.fresh && t.kind === tower.kind).length < count) return null;
+  if (!isOwn(s, tower) || !gem || gem.quality >= MAX_QUALITY) return null;
+  if (ownGems(s).filter((t) => t.kind === tower.kind).length < count) return null;
   return `${gem.type}${Math.min(MAX_QUALITY, gem.quality + count / 2)}`;
 }
 
@@ -95,7 +94,7 @@ export function merge(s: GameState, id: number, count: 2 | 4): Outcome {
   if (typeof tower === 'string') return tower;
   const kind = mergeResult(s, tower, count);
   if (!kind) return `That needs ${count} identical gems from this round.`;
-  const used = s.towers.filter((t) => t.fresh && t !== tower && t.kind === tower.kind).slice(0, count - 1);
+  const used = ownGems(s).filter((t) => t !== tower && t.kind === tower.kind).slice(0, count - 1);
   tower.kind = kind;
   settle(s, tower, used);
   return null;
@@ -105,8 +104,8 @@ export function combine(s: GameState, id: number, recipe: number): Outcome {
   if (!isBuilding(s)) return 'You can combine gems between waves.';
   const tower = towerById(s, id);
   if (!tower) return 'Select a gem first.';
-  if (tower.fresh && s.phase !== 'choose') return 'Place all five gems first.';
-  const used = ingredients(s, tower, recipe);
+  const used = tower.fresh && s.phase !== 'choose' ? 'Place all your gems first.' : ingredients(s, tower, recipe);
+  if (typeof used === 'string') return used;
   if (!used) return 'You do not have all the parts.';
   tower.kind = RECIPES[recipe].out;
   count(s.tally.made, tower.kind);
@@ -117,7 +116,7 @@ export function combine(s: GameState, id: number, recipe: number): Outcome {
   return null;
 }
 
-export function removeStone(s: GameState, x: number, y: number): Outcome {
+export function removeStone(s: GameState, { x, y }: Point): Outcome {
   if (!isBuilding(s)) return 'You can remove stones between waves.';
   if (!inside(x, y) || s.cells[cellIndex(x, y)] !== STONE) return 'There is no stone there.';
   s.cells[cellIndex(x, y)] = 0;
@@ -146,7 +145,7 @@ function pay(s: GameState, cost: number): Outcome {
   return null;
 }
 
-export const canWish = (s: GameState) => s.phase === 'place' && (s.wish?.strength ?? 0) < MAX_WISH && !s.towers.some((t) => t.fresh);
+export const canWish = (s: GameState) => s.phase === 'place' && (s.wish?.strength ?? 0) < MAX_WISH && ownGems(s).length === 0;
 
 function wishRefusal(s: GameState, target: GemType | SlateKind): Outcome {
   if (s.wish?.strength === MAX_WISH) return 'This wish cannot get stronger.';

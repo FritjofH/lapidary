@@ -42,7 +42,7 @@ export class Link {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private over = false;
 
-  private constructor(readonly code: string, private readonly name: string, private readonly key: string) {}
+  private constructor(readonly code: string, private readonly name: string, readonly key: string) {}
 
   /** Joins a room. Fails with a reason that can be shown. */
   static async join(code: string, name: string): Promise<Link> {
@@ -115,6 +115,9 @@ export class Link {
     this.socket.send(JSON.stringify(message));
     return true;
   }
+
+  /** Comes in anew, to hear everything that is missing. */
+  again() { this.socket?.close(4000); }
 
   close() {
     this.over = true;

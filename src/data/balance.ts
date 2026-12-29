@@ -7,7 +7,8 @@ export const WAYPOINTS: readonly Point[] = [
 ];
 
 export const TICK = 1 / 30;
-export const GEMS_PER_ROUND = 5;
+/** For each player, in a game with 1, 2, 3 or 4 of them. */
+export const GEMS_PER_ROUND = [5, 5, 4, 3];
 export const MAX_QUALITY = 6;
 export const CASTLE_HP = 100;
 

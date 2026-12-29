@@ -8,3 +8,4 @@
 .standings small { grid-column: 2 / -1; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 .standings p { font-size: 14px; color: var(--brass); }
 .standings p.bad { color: var(--bad); }
+.standings li button { grid-column: 2 / -1; min-height: 30px; margin-top: 4px; padding: 2px 8px; font-size: 13px; }

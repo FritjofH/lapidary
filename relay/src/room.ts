@@ -1,4 +1,4 @@
-import { MOST_PLAYERS, PROTOCOL, type FromRelay, type Hello, type Mode, type RoomInfo, type Score, type Stamped, type ToRelay } from '../../src/net/messages';
+import { MOST_PLAYERS, PROTOCOL, SKIP, type FromRelay, type Hello, type Mode, type RoomInfo, type Score, type Stamped, type ToRelay } from '../../src/net/messages';
 import type { Difficulty } from '../../src/data/difficulty';
 
 /** Game ticks in a second, and how often the clock sends them. */
@@ -80,12 +80,19 @@ export class Room {
     start: (seat) => { if (seat === 0) this.start(); },
     remove: (seat, m) => { if (seat === 0) this.remove(m); },
     move: (seat, m) => { if (this.building) this.move(seat, m); },
+    skip: (_, m) => { if (this.building) this.skip(m); },
     score: (seat, m) => { if (this.s.started) this.score(seat, m); },
     pace: (_, m) => { if (this.building) this.pace(m); },
     running: (_, m) => { if (this.building) this.running(m); },
     rest: (seat, m) => this.rest(seat, m),
     leave: (seat) => this.gone(this.s.seats[seat].key),
   };
+
+  /** What the toplist has to know about a game, for one who played it. */
+  ticket(key: Key) {
+    const player = this.s.seats.find((p) => p.key === key), { mode, seed, difficulty, tick, started, seats } = this.s;
+    return player && started ? { mode, seed, difficulty, tick, name: player.name, players: seats.map((p) => p.name), moves: this.world.movesFrom(0) } : null;
+  }
 
   handle(key: Key, m: Exclude<ToRelay, Hello>) {
     const seat = this.s.seats.findIndex((p) => p.key === key);
@@ -109,7 +116,12 @@ export class Room {
     this.gone(player.key);
   }
 
-  private move(seat: SeatNo, { move }: Of<'move'>) {
+  private skip({ seat }: Of<'skip'>) {
+    const player = this.s.seats[seat];
+    if (player && !this.world.here().has(player.key)) this.move(seat, { move: { type: SKIP } });
+  }
+
+  private move(seat: SeatNo, { move }: Pick<Of<'move'>, 'move'>) {
     if (this.s.moves >= MOST_MOVES) return;
     const stamped: Stamped = { n: this.s.moves++, tick: this.s.tick, seat, move };
     this.world.append(stamped);
@@ -118,8 +130,11 @@ export class Room {
   }
 
   private score(seat: SeatNo, { score }: Of<'score'>) {
-    this.s.seats[seat].score = score;
-    this.changed();
+    const player = this.s.seats[seat], old = player.score;
+    player.score = score;
+    // Writing is what the free plan has least of, and the next score is only a second away.
+    if (old?.wave !== score.wave || old.state !== score.state) this.world.save(this.s);
+    this.tellRoom();
   }
 
   private pace({ speed, paused }: Of<'pace'>) {

@@ -13,6 +13,8 @@ export interface RoomInfo { code: string; mode: Mode; difficulty: Difficulty; se
 
 /** A move of the game. The relay passes it on without looking inside. */
 export type Move = { type: string };
+/** The move by which the relay lets a game go on without a player. Nobody can send it as a move of their own. */
+export const SKIP = 'skip';
 /** `tick` says when it happens, and `n` counts the moves of a room from 0. */
 export interface Stamped { n: number; tick: number; seat: number; move: Move }
 
@@ -24,6 +26,8 @@ export type ToRelay =
   /** The first player shows somebody the door, before the start. */
   | { t: 'remove'; seat: number }
   | { t: 'move'; move: Move }
+  /** Go on without a player who is away. */
+  | { t: 'skip'; seat: number }
   | { t: 'score'; score: Score }
   | { t: 'pace'; speed: number; paused: boolean }
   /** A wave began or ended in this player's copy of the game. `print` is the fingerprint after it. */
@@ -57,8 +61,8 @@ const SCORE: Record<string, Check> = {
 const SHAPES: Record<ToRelay['t'], Record<string, Check>> = {
   hello: { v: whole(0, FAR), name: isName, key: (v) => typeof v === 'string' && /^[\w-]{16,64}$/.test(v), spare: (v) => typeof v === 'boolean', moves: whole(0, FAR), tick: whole(0, FAR) },
   start: {}, leave: {},
-  remove: { seat: whole(0, MOST_PLAYERS - 1) },
-  move: { move: (v) => matches(v, { type: (t) => typeof t === 'string' }) },
+  remove: { seat: whole(0, MOST_PLAYERS - 1) }, skip: { seat: whole(0, MOST_PLAYERS - 1) },
+  move: { move: (v) => matches(v, { type: (t) => typeof t === 'string' && t !== SKIP }) },
   score: { score: (v) => matches(v, SCORE) },
   pace: { speed: whole(1, 8), paused: (v) => typeof v === 'boolean' },
   running: { wave },

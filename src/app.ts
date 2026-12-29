@@ -10,18 +10,25 @@ import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
 import { PACKRAT, type CreepKind } from './data/waves';
 import { contentAt, cursorAt, previewAt, previewSlate, type Hover, type Laying } from './preview';
+import { Coop, type Pace } from './coop';
 import { Race } from './race';
 import { Link, relayAddress } from './net/link';
+import { PROTOCOL } from './net/messages';
+import type { Entry } from './net/scores';
+import { sendIn, sendUnsent } from './net/toplist';
+import { Recorder } from './tape';
+import { openToplist } from './ui/toplistPage';
 import { myName, seatHere } from './net/me';
 import { View } from './render/view';
 import { remember } from './history';
-import { clearGame, loadGame, saveGame, recordEndless } from './save';
+import { clearGame, loadGame, saveGame, recordEndless, type Slot } from './save';
 import { changeSettings, onSettings, settings } from './settings';
 import { autoplay } from './sim/autoplay';
 import { nextMove, type BotStyle } from './sim/bot';
 import type { CombatEvent, Creep } from './sim/combat';
 import { Game, type Command } from './sim/game';
 import { recipesFor } from './sim/recipes';
+import { ownGems } from './sim/seats';
 import { slateOffers } from './sim/slates';
 import { isBuilding, mergeResult } from './sim/round';
 import { STONE, type GameState, type Tower } from './sim/state';
@@ -66,6 +73,10 @@ export class App {
   private readonly ui = document.getElementById('ui')!;
   private title: HTMLElement | null = null;
   private race: Race | null = null;
+  private coop: Coop | null = null;
+  /** Moves for the toplist. Null when they are not known, or kept by the relay. */
+  private recorder: Recorder | null = null;
+  private closeEnd: (() => void) | null = null;
   private selected: number | null = null;
   private stone: Point | null = null;
   private hover: Hover | null = null;
@@ -110,6 +121,7 @@ export class App {
       this.bot = bot;
       this.play(new Game(bot.seed));
     } else {
+      void sendUnsent();
       this.showTitle();
       this.followInvitation();
     }
@@ -125,8 +137,7 @@ export class App {
   // --- Screens ---
 
   showTitle() {
-    this.race?.leave();
-    this.race = null;
+    this.leaveRoom();
     this.reset(autoplay(7, 'planner', 13).game);
     this.hud.root.remove();
     this.book.root.remove();
@@ -137,17 +148,24 @@ export class App {
       h('h1', {}, 'Lapidary'),
       h('p', {}, 'Place five gems. Keep one. Wall them in with the rest.'),
       h('nav', {},
-        saved && item(`Continue at wave ${saved.wave}`, () => this.play(Game.load(saved)), true),
+        saved && item(`Continue at wave ${saved.wave}`, () => this.resume(Game.load(saved), ''), true),
         item('New game', () => this.newGame(saved !== null), !saved),
         relayAddress() !== '' && item('Play together', () => this.openTogether(null)),
-        item('Daily game', () => openDaily({ hasSave: saved !== null, onStart: (game) => this.play(game) })),
+        relayAddress() !== '' && item('Toplist', () => openToplist()),
+        item('Daily game', () => openDaily({ hasSave: saved !== null, onStart: (game) => this.startFresh(game) })),
         item('How to play', () => openHelp()),
         h('div', { class: 'pair' }, item('Bestiary', () => openBestiary()), item('Statistics', () => openStats())),
         item('Settings', () => openSettings())));
     this.ui.append(this.title);
   }
 
-  private openTogether(code: string | null) { openTogether({ code, onStart: (link) => this.startRace(link) }); }
+  private leaveRoom() {
+    this.race?.leave();
+    this.coop?.leave();
+    this.race = this.coop = null;
+  }
+
+  private openTogether(code: string | null) { openTogether({ code, onStart: (link) => this.enterRoom(link) }); }
 
   /** Opened with the code of a room in the address: back into a game that runs, or to the door of a new one. */
   private followInvitation() {
@@ -155,21 +173,45 @@ export class App {
     if (code === null || relayAddress() === '') return;
     if (seatHere(code) === null) { this.openTogether(code); return; }
     Link.join(code, myName()).then((link) => {
-      if (link.room!.started) { this.startRace(link); return; }
+      if (link.room!.started) { this.enterRoom(link); return; }
       link.close();
       this.openTogether(code);
     }, () => this.openTogether(code));
   }
 
+  private enterRoom(link: Link) {
+    if (link.room!.mode === 'coop') this.startCoop(link);
+    else this.startRace(link);
+  }
+
+  private startCoop(link: Link) {
+    this.coop = new Coop(link, {
+      fresh: (game) => this.play(game), tick: () => this.step(), mine: (c, error) => this.carriedOut(c, error),
+      theirs: (c, news) => this.othersMoved(c, news), say: (text, tone) => this.hud.toast(text, tone),
+    });
+    this.coop.advance(0);
+  }
+
   private startRace(link: Link) {
     const race = new Race(link);
-    this.play(race.game());
+    const game = race.game(), isNew = game.state.towers.length === 0;
+    this.play(game);
     this.race = race;
+    this.recorder = isNew ? Recorder.fresh(race.slot) : Recorder.resume(race.slot, game);
     this.hud.side.prepend(race.panel.root);
   }
 
+  private startFresh(game: Game) {
+    this.play(game);
+    this.recorder = Recorder.fresh('');
+  }
+  private resume(game: Game, slot: Slot) {
+    this.play(game);
+    this.recorder = Recorder.resume(slot, game);
+  }
+
   private newGame(hasSave: boolean) {
-    openNewGame({ hasSave, onStart: (difficulty) => this.play(freshGame(difficulty)) });
+    openNewGame({ hasSave, onStart: (difficulty) => this.startFresh(freshGame(difficulty)) });
   }
 
   private play(game: Game) {
@@ -177,6 +219,7 @@ export class App {
     this.title = null;
     this.reset(game);
     this.ui.append(this.floaters.root, this.hud.root, this.book.root);
+    if (this.coop) this.hud.side.prepend(this.coop.panel.root);
     this.view.resetCamera();
     audio.setMood('build');
     this.changed();
@@ -184,6 +227,7 @@ export class App {
 
   private reset(game: Game) {
     this.game = game;
+    this.recorder = null;
     this.selected = this.stone = this.hover = this.cursor = this.laying = this.swapping = null;
     this.debt = 0;
     this.paused = false;
@@ -192,7 +236,7 @@ export class App {
 
   private openMenu() {
     audio.play('click');
-    openSettings({ onAbandon: () => { if (!this.race) clearGame(); this.leave(); } });
+    openSettings({ onAbandon: () => { if (!this.race && !this.coop) clearGame(); this.leave(); } });
   }
 
   /** Back to the title, closing whatever page is open. */
@@ -204,7 +248,16 @@ export class App {
   // --- Commands ---
 
   send(c: Command) {
-    const error = this.game.dispatch(c);
+    if (this.coop) this.coop.move(c);
+    else {
+      const error = this.game.dispatch(c);
+      if (!error) this.recorder?.move(c);
+      this.carriedOut(c, error);
+    }
+  }
+
+  /** Shows what came of a move of this player. */
+  private carriedOut(c: Command, error: string | null) {
     if (error) {
       audio.play('refuse');
       this.hud.toast(error, 'bad');
@@ -216,12 +269,25 @@ export class App {
     if (this.shouldAutoStart(c)) this.send({ type: 'startWave' });
   }
 
+  private othersMoved(c: Command | null, news: string | null) {
+    if (c) this.announce(c);
+    if (news) this.hud.toast(news, c?.type === 'combine' ? 'gold' : 'plain');
+    this.refresh();
+  }
+
   private announce(c: Command) {
-    const horn = c.type === 'startWave' && BIG.includes(this.game.wave.kind);
-    audio.play(horn ? 'boss' : COMMAND_SOUND[c.type]);
-    if (c.type === 'startWave') audio.setMood('fight');
+    if (c.type === 'startWave') { this.announceWave(); return; }
+    audio.play(COMMAND_SOUND[c.type]);
+    if (c.type === 'endless') this.closeEnd?.();
     if (c.type === 'combine') this.celebrate(RECIPES[c.recipe].out);
     if (c.type === 'swap') this.hud.toast('The towers traded places.');
+  }
+
+  /** In a game together the first ones to be ready only say so. */
+  private announceWave() {
+    if (this.game.state.phase !== 'wave') { audio.play('click'); return; }
+    audio.play(BIG.includes(this.game.wave.kind) ? 'boss' : COMMAND_SOUND.startWave);
+    audio.setMood('fight');
   }
 
   private shouldAutoStart(c: Command) {
@@ -235,11 +301,22 @@ export class App {
   }
 
   private changed() {
-    const { towers, slates } = this.game.state;
     this.laying = this.swapping = null;
+    this.keep();
+    this.refresh();
+  }
+
+  /** Stores the game. One together lives with the relay. */
+  private keep() {
+    if (this.bot || this.coop) return;
+    saveGame(this.game.state, this.race?.slot);
+    this.recorder?.save(this.game);
+  }
+
+  private refresh() {
+    const { towers, slates } = this.game.state;
+    if (!towers.some((t) => t.id === this.swapping)) this.swapping = null;
     if (![...towers, ...slates].some((t) => t.id === this.selected)) this.selected = null;
-    if (this.race) this.race.save(this.game.state);
-    else if (!this.bot) saveGame(this.game.state);
     this.refreshHover();
     this.book.refresh();
   }
@@ -249,8 +326,16 @@ export class App {
     this.stone = null;
   }
 
-  private nextSpeed() { this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length]; }
-  private togglePause() { this.paused = !this.paused; }
+  private get pace(): Pace {
+    if (this.coop) return { speed: this.coop.speed, paused: this.coop.paused };
+    return { speed: this.bot?.speed ?? this.speed, paused: this.paused };
+  }
+  private setPace({ speed, paused }: Pace) {
+    if (this.coop) this.coop.setPace({ speed, paused });
+    else [this.speed, this.paused] = [speed, paused];
+  }
+  private nextSpeed() { this.setPace({ ...this.pace, speed: SPEEDS[(SPEEDS.indexOf(this.pace.speed) + 1) % SPEEDS.length] }); }
+  private togglePause() { this.setPace({ ...this.pace, paused: !this.pace.paused }); }
 
   // --- Input ---
 
@@ -354,7 +439,7 @@ export class App {
   }
 
   private selectSlot(i: number) {
-    const gem = this.game.state.towers.filter((t) => t.fresh)[i];
+    const gem = ownGems(this.game.state)[i];
     if (gem) this.select(gem.id);
   }
 
@@ -385,15 +470,25 @@ export class App {
 
   /** One frame. Public so that a test can step the game while the browser holds back a covered window. */
   frame(dt: number) {
-    const running = !this.paused && !pageIsOpen();
-    if (running) this.advance(dt);
+    const alpha = this.coop ? this.together(this.coop, dt) : this.alone(dt);
     this.input.forEachPan((right, down) => this.view.pan(right, down, dt));
     this.refreshHover();
     if (this.title) this.view.drift(dt);
     this.race?.update(this.game.state, dt);
-    this.view.render(this.game, { dt, alpha: running ? this.debt / TICK : 0, selected: this.selected, hover: this.hover });
+    this.view.render(this.game, { dt, alpha, selected: this.selected, hover: this.hover });
     this.drainEvents();
-    if (!this.title) this.hud.update({ game: this.game, selected: this.selected, stone: this.stone, laying: this.laying, speed: this.bot?.speed ?? this.speed, paused: this.paused });
+    if (!this.title) this.hud.update({ game: this.game, selected: this.selected, stone: this.stone, laying: this.laying, speed: this.pace.speed, paused: this.pace.paused });
+  }
+
+  /** Both return how far the picture is between two ticks. An open page stops only a game alone. */
+  private alone(dt: number) {
+    if (this.paused || pageIsOpen()) return 0;
+    this.advance(dt);
+    return this.debt / TICK;
+  }
+  private together(coop: Coop, dt: number) {
+    coop.advance(dt);
+    return coop.paused ? 0 : coop.alpha;
   }
 
   private advance(dt: number) {
@@ -408,6 +503,7 @@ export class App {
   private step() {
     const before = this.game.state.phase, { extra } = this.game;
     this.game.tick();
+    if (before === 'wave') this.recorder?.tick();
     if (this.game.extra && !extra) this.extraBegins(this.game.extra);
     if (before === 'wave' && this.game.state.phase !== 'wave') { this.debt = 0; this.waveEnded(); }
   }
@@ -433,7 +529,7 @@ export class App {
     if (this.title) { if (over) this.reset(autoplay(7, 'planner', 13).game); return; }
     audio.setMood('build');
     this.changed();
-    if (s.endless) { remember(s); recordEndless(s); }
+    if (s.endless && !this.coop) { remember(s); recordEndless(s); }
     if (over) { this.finish(); return; }
     const mvp = s.towers.find((t) => t.id === this.game.lastMvp);
     if (TESTS.includes(s.wave - 1)) { this.hud.toast(testLine(s), 'gold'); return; }
@@ -444,10 +540,27 @@ export class App {
     const s = this.game.state;
     audio.play(s.phase === 'won' ? 'win' : 'lose');
     if (this.bot) return;
+    this.record(s);
+    const again = () => this.startFresh(s.daily ? dailyGame(s.daily) : freshGame(s.difficulty));
+    const entry = this.entry();
+    this.closeEnd = openEnd(s, { toplist: entry ? sendIn(entry) : undefined, onAgain: this.race || this.coop ? undefined : again, standings: this.race?.panel.root, onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
+  }
+
+  /** What to send to the toplist, or null when the moves of this game are not known. */
+  private entry(): Entry | null {
+    const v = PROTOCOL, room = this.coop?.link ?? this.race?.link, tape = this.recorder?.tape;
+    if (this.coop) return { v, kind: 'coop', code: room!.code, key: room!.key };
+    if (!tape) return null;
+    if (room) return { v, kind: 'vs', code: room.code, key: room.key, tape };
+    const { seed, difficulty, daily } = this.game.state, name = myName();
+    return daily ? { v, kind: 'daily', name, day: daily, tape } : { v, kind: 'solo', name, seed, difficulty, tape };
+  }
+
+  /** Statistics are about what a player did alone. */
+  private record(s: GameState) {
+    if (this.coop) return;
     if (!this.race) clearGame();
     remember(s);
-    const again = () => this.play(s.daily ? dailyGame(s.daily) : freshGame(s.difficulty));
-    openEnd(s, { onAgain: this.race ? undefined : again, standings: this.race?.panel.root, onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
   }
 
   private goEndless() {

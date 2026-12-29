@@ -35,7 +35,7 @@ const icon = (kind: string, size = 32) => markup(towerIcon(kind, size));
 /** Changes whenever the panels have to be drawn again. */
 function panelKey({ game: { state: s }, selected, stone, laying }: HudModel): string {
   const affordable = s.gold >= (levelCost(s) ?? Infinity), stones = s.cells.filter((c) => c === STONE).length;
-  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates], laying?.kind, selected, stone, stones, s.slates.length, s.swaps, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp, killBonus(t.kills)])]);
+  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates, s.seats?.[s.at!].go], laying?.kind, selected, stone, stones, s.slates.length, s.swaps, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp, killBonus(t.kills)])]);
 }
 
 function waveProgress({ testing, extra, wave, combat, state }: Game): string {

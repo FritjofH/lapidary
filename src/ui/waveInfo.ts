@@ -5,6 +5,7 @@ import { extraAfter, GILDED, isWild, KIND_INFO, waveFor, type Wave } from '../da
 import { changeSettings, settings } from '../settings';
 import { armorFactor } from '../sim/combat';
 import type { Game } from '../sim/game';
+import { players } from '../sim/seats';
 import { armour, mark } from './creepInfo';
 import { h } from './dom';
 import { num, percent, plural } from './format';
@@ -33,8 +34,8 @@ export function facts(w: Wave): Fact[] {
 export interface Coming { n: number; wave: Wave; then: Wave | null }
 
 /** The waves after this one, and the fight that follows a wave at once. */
-export const comingUp = (n: number, difficulty: Difficulty): Coming[] =>
-  Array.from({ length: AHEAD }, (_, i) => n + 1 + i).map((m) => ({ n: m, wave: waveFor(m, difficulty), then: extraAfter(m, difficulty) }));
+export const comingUp = (n: number, difficulty: Difficulty, team = 1): Coming[] =>
+  Array.from({ length: AHEAD }, (_, i) => n + 1 + i).map((m) => ({ n: m, wave: waveFor(m, difficulty, team), then: extraAfter(m, difficulty, team) }));
 
 const extraName = ({ kind }: Wave) => (kind === 'test' ? 'a test' : KIND_INFO[kind].name);
 const wildMark = ({ kind }: Wave, size: number) => isWild(kind) && mark(kind, size);
@@ -75,7 +76,7 @@ export class WaveInfo {
     const key = [s.seed, s.wave, s.difficulty, wave.kind, ...coats].join();
     if (key === this.drawn) return;
     this.drawn = key;
-    this.root.replaceChildren(...(game.testing ? this.aboutTest(wave) : this.about(wave, coats)), ...this.ahead(s.wave, s.difficulty));
+    this.root.replaceChildren(...(game.testing ? this.aboutTest(wave) : this.about(wave, coats)), ...this.ahead(s.wave, s.difficulty, players(s)));
   }
 
   private about(w: Wave, coats: readonly ArmorType[]) {
@@ -92,9 +93,9 @@ export class WaveInfo {
     return [h('h3', {}, KIND_INFO.test.name), h('p', {}, KIND_INFO.test.hint), h('p', {}, `It has ${num(w.hp)} health and ${num(w.armor)} armour. ${ARMOR_NAMES.stone} treats all attack types alike.`)];
   }
 
-  private ahead(n: number, difficulty: Difficulty) {
+  private ahead(n: number, difficulty: Difficulty, team: number) {
     return [
-      h('h4', {}, `Next ${plural(AHEAD, 'wave', 'waves')}`), h('ul', { class: 'ahead' }, ...comingUp(n, difficulty).map(comingRow)),
+      h('h4', {}, `Next ${plural(AHEAD, 'wave', 'waves')}`), h('ul', { class: 'ahead' }, ...comingUp(n, difficulty, team).map(comingRow)),
       h('button', { onclick: this.openBestiary }, 'Open the bestiary'),
     ];
   }

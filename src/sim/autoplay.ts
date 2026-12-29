@@ -4,6 +4,7 @@ import type { Difficulty } from '../data/difficulty';
 import { nextMove, type BotStyle } from './bot';
 import { brokenRules } from './check';
 import { Game, type Command } from './game';
+import { as, players } from './seats';
 
 export interface WaveLog { wave: number; castle: number; leaks: number; seconds: number; level: number; pathLength: number }
 export interface GameLog { seed: number; won: boolean; wave: number; castle: number; waves: WaveLog[]; kinds: string[]; game: Game }
@@ -21,6 +22,16 @@ function make(game: Game, move: Command) {
   if (move.type !== 'place') check(game, move.type);
 }
 
+/** Every player in turn makes a move of their own, until the wave starts. */
+function takeTurns(game: Game, style: BotStyle) {
+  const s = game.state;
+  for (let seat = 0; seat < players(s); seat++)
+    as(s, seat, () => {
+      const move = s.seats?.[seat].go ? null : nextMove(game, style);
+      if (move) make(game, move);
+    });
+}
+
 function fight(game: Game): WaveLog {
   const s = game.state, { wave, leaks } = s;
   let ticks = 0;
@@ -34,13 +45,13 @@ function fight(game: Game): WaveLog {
 }
 
 /** Plays one full game, checking the rules as it goes. Throws on the first broken one. With a `lastWave` past the last boss, a winner goes on in endless mode. */
-export function autoplay(seed: number, style: BotStyle, lastWave = WAVES.length, difficulty: Difficulty = 'normal'): GameLog {
-  const game = Game.begin(seed, difficulty), s = game.state, waves: WaveLog[] = [];
+export function autoplay(seed: number, style: BotStyle, lastWave = WAVES.length, difficulty: Difficulty = 'normal', team = 1): GameLog {
+  const game = team === 1 ? Game.begin(seed, difficulty) : Game.together(seed, difficulty, team), s = game.state, waves: WaveLog[] = [];
   const over = () => s.phase === 'lost' || s.wave > lastWave || (s.phase === 'won' && lastWave === WAVES.length);
   while (!over()) {
-    const move: Command | null = s.phase === 'won' ? { type: 'endless' } : nextMove(game, style);
-    if (move) make(game, move);
-    else waves.push(fight(game));
+    if (s.phase === 'won') make(game, { type: 'endless' });
+    else if (s.phase === 'wave') waves.push(fight(game));
+    else takeTurns(game, style);
   }
   return { seed, won: s.phase === 'won' || s.endless, wave: s.wave, castle: s.castle, waves, kinds: s.towers.map((t) => t.kind), game };
 }
