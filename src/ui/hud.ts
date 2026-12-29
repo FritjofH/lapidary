@@ -1,5 +1,5 @@
 import './hud.css';
-import { MAX_MVP, ODDS } from '../data/balance';
+import { KILL_BONUS, killBonus, MAX_MVP, ODDS, swapCost } from '../data/balance';
 import { SLATES } from '../data/slates';
 import { TOWERS } from '../data/towers';
 import { KIND_INFO, waveFor, type Wave } from '../data/waves';
@@ -23,6 +23,8 @@ export interface HudActions extends Omit<DockActions, 'wish'> {
   toggleBook(): void;
   showUsing(kind: string): void;
   menu(): void;
+  /** The next click picks the tower that trades places with this one. */
+  swap(id: number): void;
 }
 
 export interface HudModel { game: Game; selected: number | null; stone: Point | null; laying: Laying | null; speed: number; paused: boolean }
@@ -32,7 +34,7 @@ const icon = (kind: string, size = 32) => markup(towerIcon(kind, size));
 /** Changes whenever the panels have to be drawn again. */
 function panelKey({ game: { state: s }, selected, stone, laying }: HudModel): string {
   const affordable = s.gold >= (levelCost(s) ?? Infinity), stones = s.cells.filter((c) => c === STONE).length;
-  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates], laying?.kind, selected, stone, stones, s.slates.length, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp])]);
+  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates], laying?.kind, selected, stone, stones, s.slates.length, s.swaps, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp, killBonus(t.kills)])]);
 }
 
 function waveProgress({ testing, combat, state }: Game, wave: Wave): string {
@@ -188,12 +190,21 @@ export class Hud {
       ...(t.fresh ? [] : [recordList(t)]),
       h('div', { class: 'actions' },
         ...choices(s, t).map((c) => choiceButton(c, () => this.on.send(c.command))),
+        !t.fresh && isBuilding(s) && this.swapButton(s, t),
         h('button', { onclick: () => this.on.showUsing(t.kind) }, 'Recipes with this')));
+  }
+
+  private swapButton(s: GameState, t: Tower) {
+    const cost = swapCost(s.swaps);
+    return h('button', { disabled: s.gold < cost || s.towers.filter((o) => !o.fresh).length < 2, title: 'Trade places with another tower', onclick: () => this.on.swap(t.id) }, h('span', {}, `Swap · ${cost} gold`), h('kbd', {}, 'R'));
   }
 }
 
+const killTitle = `Every ${KILL_BONUS.every} kills add ${KILL_BONUS.amount * 100}% damage from the next wave on, up to ${KILL_BONUS.most * 100}%.`;
+
 function recordList(t: Tower) {
-  return h('dl', {}, h('div', {}, h('dt', {}, 'Kills'), h('dd', { 'data-kills': '' })), h('div', {}, h('dt', {}, 'Dealt'), h('dd', { 'data-damage': '' })),
+  const bonus = killBonus(t.kills);
+  return h('dl', {}, h('div', { title: killTitle }, h('dt', {}, 'Kills'), h('dd', {}, h('span', { 'data-kills': '' }), bonus > 0 && h('em', {}, ` +${Math.round(bonus * 100)}%`))), h('div', {}, h('dt', {}, 'Dealt'), h('dd', { 'data-damage': '' })),
     h('div', { title: `Best damage in a wave gives a stack: +10% damage. At ${MAX_MVP} it also strengthens its neighbours.` }, h('dt', {}, 'MVP'), h('dd', {}, `${t.mvp} of ${MAX_MVP}`)));
 }
 

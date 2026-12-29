@@ -2,6 +2,7 @@ import { CASTLE_HP, SIZE } from '../data/balance';
 import type { Difficulty } from '../data/difficulty';
 import type { SlateKind } from '../data/slates';
 import type { GemType } from '../data/towers';
+import { noFeats, type Feats } from './feats';
 import { tallyOf, type Tally } from './tally';
 
 /** place → choose → ready → wave → place … until won or lost. */
@@ -55,6 +56,10 @@ export interface GameState {
   repairs: number;
   /** The game is won already, and goes on for as long as the vault holds. */
   endless: boolean;
+  swaps: number;
+  feats: Feats;
+  /** The date of a daily game, such as 2026-12-29. */
+  daily: string | null;
 }
 
 export const STONE = -1;
@@ -62,16 +67,19 @@ export const STONE = -1;
 export const newState = (seed: number, difficulty: Difficulty = 'normal'): GameState => ({
   version: 1, seed, rng: seed >>> 0, phase: 'place', wave: 1, castle: CASTLE_HP, gold: 0, level: 1, nextId: 1,
   cells: new Array<number>(SIZE * SIZE).fill(0), towers: [], kills: 0, leaks: 0, tally: tallyOf(),
-  difficulty, tests: [], slates: [], scraps: [], wish: null, repairs: 0, endless: false,
+  difficulty, tests: [], slates: [], scraps: [], wish: null, repairs: 0, endless: false, swaps: 0, feats: noFeats(), daily: null,
 });
 
 /** Mulberry32, with its state kept in the save. */
-export function random(s: GameState): number {
+export function random(s: { rng: number }): number {
   s.rng = (s.rng + 0x6d2b79f5) >>> 0;
   let t = s.rng;
   t = Math.imul(t ^ (t >>> 15), t | 1);
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
+
+/** Dice for one gem. They depend on nothing the player does, so one seed brings everyone the same gems. */
+export const gemDice = ({ seed, wave }: GameState, index: number) => ({ rng: (seed + Math.imul(wave, 0x9e3779b1) + Math.imul(index, 0x85ebca77)) >>> 0 });
 
 export const towerById = (s: GameState, id: number) => s.towers.find((t) => t.id === id);

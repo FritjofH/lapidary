@@ -4,7 +4,7 @@ import type { Game } from './sim/game';
 import { cellIndex, findRoute } from './sim/grid';
 import { canPlace, isBuilding } from './sim/round';
 import { slateSpot } from './sim/slates';
-import { STONE, type GameState, type Slate } from './sim/state';
+import { STONE, towerById, type GameState, type Slate } from './sim/state';
 import type { CursorKind } from './ui/cursors';
 
 /** The cell under the mouse while placing. `route` is the new walk, when building there would change it. */
@@ -39,9 +39,18 @@ function buildingCursor(state: GameState, cell: Point, hover: Hover | null): Cur
   return state.phase === 'place' ? fits(hover, 'place') : 'plain';
 }
 
+/** What the next click on the board is for, instead of the usual. */
+export interface Aim { laying: Laying | null; swapping: number | null }
+
+const swapCursor = (s: GameState, cell: Point, id: number): CursorKind => {
+  const other = towerById(s, contentAt(s, cell));
+  return other && !other.fresh && other.id !== id ? 'swap' : 'blocked';
+};
+
 /** The pointer that says what a click on this cell does. */
-export function cursorAt({ state }: Game, cell: Point | null, hover: Hover | null, laying: Laying | null): CursorKind {
+export function cursorAt({ state }: Game, cell: Point | null, hover: Hover | null, { laying, swapping }: Aim): CursorKind {
   if (!cell) return 'plain';
+  if (swapping !== null) return swapCursor(state, cell, swapping);
   return laying ? fits(hover, 'slate') : buildingCursor(state, cell, hover);
 }
 

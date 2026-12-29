@@ -1,4 +1,4 @@
-import { BOSS_CONTROL, MAX_MVP, MAX_SLOW, MVP_AURA, MVP_DAMAGE, TICK, type Point } from '../data/balance';
+import { BOSS_CONTROL, killBonus, MAX_MVP, MAX_SLOW, MVP_AURA, MVP_DAMAGE, TICK, type Point } from '../data/balance';
 import { attackOf, FINAL_COATS, typeFactor, type ArmorType } from '../data/armor';
 import { slateDef } from '../data/slates';
 import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } from '../data/towers';
@@ -93,7 +93,7 @@ export function buildFighters(towers: readonly Tower[], slates: readonly Slate[]
     const crits = all(def, 'crit').map(({ chance, mult }) => ({ chance, mult }));
     const critAura = best(tower, 'crit');
     if (critAura > 0) crits.push({ chance: critAura, mult: 2 });
-    const boost = 1 + best(tower, 'damage') + tower.mvp * MVP_DAMAGE + (nearMaster ? MVP_AURA.amount : 0);
+    const boost = 1 + best(tower, 'damage') + tower.mvp * MVP_DAMAGE + killBonus(tower.kills) + (nearMaster ? MVP_AURA.amount : 0);
     return {
       tower, def, crits, boost,
       damage: def.damage * boost,

@@ -8,7 +8,7 @@ import { isTally, type Tally } from './sim/tally';
 const KEY = 'lapidary.history', MAX_GAMES = 300;
 
 /** `difficulty` and `tests` are missing on games from before they existed. `endless` is the wave reached after the win. */
-export interface Played { date: string; seed: number; won: boolean; wave: number; castle: number; kills: number; leaks: number; tally: Tally; difficulty?: Difficulty; tests?: number[]; endless?: number }
+export interface Played { date: string; seed: number; won: boolean; wave: number; castle: number; kills: number; leaks: number; tally: Tally; difficulty?: Difficulty; tests?: number[]; endless?: number; daily?: string }
 
 const count = (v: unknown) => Number.isFinite(v) && (v as number) >= 0;
 
@@ -20,7 +20,7 @@ function isPlayed(v: unknown): v is Played {
   if (typeof v !== 'object' || v === null) return false;
   const g = v as Played;
   const numbers = [g.wave, g.castle, g.kills, g.leaks].every(count) && Number.isFinite(g.seed);
-  return [numbers, typeof g.won === 'boolean', !Number.isNaN(Date.parse(g.date)), isTally(g.tally), isLevel(g.difficulty), isScores(g.tests), g.endless === undefined || count(g.endless)].every(Boolean);
+  return [numbers, typeof g.won === 'boolean', !Number.isNaN(Date.parse(g.date)), isTally(g.tally), isLevel(g.difficulty), isScores(g.tests), g.endless === undefined || count(g.endless), g.daily === undefined || typeof g.daily === 'string'].every(Boolean);
 }
 
 /** Every finished game on this device, oldest first. */
@@ -44,21 +44,28 @@ export function remember(s: GameState): void {
   const game: Played = {
     date: new Date().toISOString(), seed: s.seed, won: s.phase === 'won', wave: Math.min(s.wave, WAVES.length),
     castle: s.castle, kills: s.kills, leaks: s.leaks, tally: { ...s.tally, damage }, difficulty: s.difficulty, tests: s.tests,
+    ...(s.daily !== null && { daily: s.daily }),
   };
   const list = history();
   if (s.endless) store(goneOn(list, game, s.wave));
   else if (!list.some((g) => sameGame(g, game))) store([...list, game]);
 }
 
+/** The latest win with a seed. A daily game can be won more than once. */
+const lastWin = (list: Played[], seed: number) => list.findLastIndex((g) => g.won && g.seed === seed);
+
 /** The games with the win behind an endless game brought up to date. */
-const goneOn = (list: Played[], { seed, kills, leaks, tally }: Played, endless: number) =>
-  list.map((g) => (g.won && g.seed === seed ? { ...g, kills, leaks, tally, endless } : g));
+function goneOn(list: Played[], { seed, kills, leaks, tally }: Played, endless: number) {
+  const win = lastWin(list, seed);
+  return list.map((g, i) => (i === win ? { ...g, kills, leaks, tally, endless } : g));
+}
 
 export interface EndlessRun { wave: number; difficulty: Difficulty }
 
-/** The longest endless game, leaving out the one with `seed`. */
+/** The longest endless game, leaving out the latest one with `seed`. */
 export function bestEndless(games: Played[], seed?: number): EndlessRun | null {
-  const runs = games.flatMap((g) => (g.endless && g.seed !== seed ? [{ wave: g.endless, difficulty: difficultyOf(g) }] : []));
+  const skip = seed === undefined ? -1 : lastWin(games, seed);
+  const runs = games.flatMap((g, i) => (g.endless && i !== skip ? [{ wave: g.endless, difficulty: difficultyOf(g) }] : []));
   return runs.reduce<EndlessRun | null>((best, r) => (r.wave > (best?.wave ?? 0) ? r : best), null);
 }
 

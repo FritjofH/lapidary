@@ -1,6 +1,6 @@
 import { ARMOR_NAMES, ARMOR_OF, ATTACK_NAMES, ATTACK_OF, FACTORS, FINAL_COATS, matchOf, typeFactor, type ArmorType, type AttackType } from '../data/armor';
 import {
-  BOSS_CONTROL, CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, LEVEL_COST, MAX_MVP, MAX_WISH, MVP_AURA, MVP_DAMAGE, ODDS, REPAIR_HP, repairCost, SIZE, TESTS, WAYPOINTS, WISH_CHANCE,
+  BOSS_CONTROL, CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, KILL_BONUS, LEVEL_COST, MAX_MVP, MAX_WISH, MVP_AURA, MVP_DAMAGE, ODDS, REPAIR_HP, repairCost, swapCost, SIZE, TESTS, WAYPOINTS, WISH_CHANCE,
   wishCost, type Point,
 } from '../data/balance';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from '../data/difficulty';
@@ -131,6 +131,11 @@ function odds() {
     p(`${QUALITY_NAMES[5]} gems never turn up by themselves. You can only merge your way to one.`));
 }
 
+function killBonuses() {
+  return section('Kills',
+    p(`Every ${KILL_BONUS.every} kills make a tower deal ${pct(KILL_BONUS.amount)} more damage from the next wave on, up to ${pct(KILL_BONUS.most)} with ${Math.round(KILL_BONUS.most / KILL_BONUS.amount) * KILL_BONUS.every} kills. A special tower starts with the kills of all the gems it was made from. Slates count their kills, but do not grow.`));
+}
+
 function mvp() {
   return section('MVP stacks',
     p(`After each wave, the tower that dealt the most damage earns an MVP stack. Each stack adds ${pct(MVP_DAMAGE)} to all its damage. With ${MAX_MVP} stacks, the most a tower can have, it also gives other towers within ${MVP_AURA.radius} cells ${pct(MVP_AURA.amount)} more damage.`),
@@ -161,6 +166,7 @@ function goldUses() {
       h('li', {}, b('A wish.'), ` Before the first gem of a round, name a gem type, or a slate to get its gems. The wish decides ${pct(WISH_CHANCE[0])} of that round's gems, on average. You can strengthen it to ${WISH_CHANCE.slice(1).map(pct).join(' and then ')}; at its strongest, those gems are also one quality better. The ${MAX_WISH} steps cost ${WISH_CHANCE.map((_, i) => wishCost(1, i + 1)).join(', ')} gold in wave 1, and more in later waves.`),
       h('li', {}, b('A downgrade.'), ` Make one of the new gems a quality lower before you choose, to fit a recipe or a merge. ${DOWNGRADE_COST} gold.`),
       h('li', {}, b('A repair.'), ` Gives the vault ${REPAIR_HP} HP back, between waves. ${repairCost(0)} gold, and ${repairCost(1) - repairCost(0)} more each time.`),
+      h('li', {}, b('A swap.'), ` Two towers you have kept trade places, between waves. ${swapCost(0)} gold, and ${swapCost(1) - swapCost(0)} more each time.`),
       h('li', {}, b('Slates.'), ' See below.')));
 }
 
@@ -229,6 +235,11 @@ function gems() {
       icon(`${t}${best}`, 40), h('div', {}, h('h4', {}, GEM_NAMES[t]), p(ROLES[t]), stats(`${t}1`), stats(`${t}${best}`))))));
 }
 
+function daily() {
+  return section('Daily game',
+    p('One game a day has the same gems, in the same order, for everyone who plays it. It is always on Normal. You can try it as often as you like; the list on its page shows your first try of each day.'));
+}
+
 function endless() {
   return section('Endless mode',
     p(`After a win you can keep going with the same maze. Every wave is tougher than the last, and ${KIND_INFO.final.name} is back in wave ${FINAL_EVERY * Math.ceil((WAVES.length + 1) / FINAL_EVERY)} and every ${FINAL_EVERY} waves after that. The win stays yours, and Statistics keeps your longest run.`));
@@ -237,6 +248,6 @@ function endless() {
 export function openHelp(): () => void {
   // Focusable, so that the keyboard can scroll it.
   const page = h('div', { class: 'help', role: 'region', 'aria-label': 'Rules', tabindex: 0 },
-    goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), mvp(), special(), armourTypes(), damageTests(), endless(), gems());
+    goal(), difficulty(), round(), merging(), recipes(), maze(), odds(), goldUses(), slates(), killBonuses(), mvp(), special(), armourTypes(), damageTests(), endless(), daily(), gems());
   return openPage('How to play', page, { width: '800px' });
 }

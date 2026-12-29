@@ -32,8 +32,8 @@ export type Medal = 'bronze' | 'silver' | 'gold';
 /** Score needed for each medal, per damage test, and the gold it pays. Fitted to games of the bot with `tools/scores.ts`. */
 export const MEDALS: readonly Record<Medal, { score: number; gold: number }>[] = [
   { bronze: { score: 4500, gold: 25 }, silver: { score: 10000, gold: 50 }, gold: { score: 15000, gold: 80 } },
-  { bronze: { score: 30000, gold: 50 }, silver: { score: 90000, gold: 100 }, gold: { score: 270000, gold: 160 } },
-  { bronze: { score: 800000, gold: 100 }, silver: { score: 1400000, gold: 200 }, gold: { score: 2000000, gold: 320 } },
+  { bronze: { score: 50000, gold: 50 }, silver: { score: 150000, gold: 100 }, gold: { score: 400000, gold: 160 } },
+  { bronze: { score: 1200000, gold: 100 }, silver: { score: 2000000, gold: 200 }, gold: { score: 3500000, gold: 320 } },
 ];
 export function medalFor(test: number, score: number): Medal | null {
   const row = MEDALS[test];
@@ -49,8 +49,13 @@ export const DOWNGRADE_COST = 15;
 export const REPAIR_HP = 5;
 export const repairCost = (done: number) => 40 + 20 * done;
 
+export const swapCost = (done: number) => 50 + 25 * done;
+
 export const MAX_MVP = 10;
 export const MVP_DAMAGE = 0.1;
+/** Every ten kills make a tower stronger, up to a limit. */
+export const KILL_BONUS = { every: 10, amount: 0.1, most: 1.2 };
+export const killBonus = (kills: number) => Math.min(KILL_BONUS.most, Math.floor(kills / KILL_BONUS.every) * KILL_BONUS.amount);
 export const MVP_AURA = { amount: 0.25, radius: 4 };
 
 export const MAX_SLOW = 0.75;

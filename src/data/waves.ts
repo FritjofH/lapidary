@@ -65,7 +65,7 @@ const SHAPE: Record<WildKind, { count: number; hp: number; speed: number; armor:
  * between what a weak and a typical game of the planner bot can hold.
  */
 const HP_ANCHORS: [wave: number, hp: number][] = [
-  [1, 3], [2, 6], [3, 14], [4, 36], [6, 110], [10, 300], [16, 950], [20, 1800], [26, 4400], [30, 7800], [36, 18000], [40, 31000], [46, 66000], [50, 105000], [51, 105000],
+  [1, 3], [2, 6], [3, 14], [4, 36], [6, 110], [10, 315], [16, 1120], [20, 2300], [26, 6200], [30, 11300], [36, 26000], [40, 45000], [46, 96000], [50, 152000], [51, 152000],
 ];
 
 function baseHp(n: number): number {

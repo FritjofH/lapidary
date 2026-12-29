@@ -4,9 +4,11 @@ import type { SlateKind } from '../data/slates';
 import type { GemType } from '../data/towers';
 import { testWave, waveFor, WAVES } from '../data/waves';
 import { Combat } from './combat';
+import { noteWave } from './feats';
 import { findRoute, Track } from './grid';
 import { combine, downgrade, keep, merge, place, removeStone, repair, upgradeOdds, wish, type Outcome } from './round';
 import { laySlate, moveSlate } from './slates';
+import { swap } from './swap';
 import { newState, type GameState, type Tower } from './state';
 
 export type Command =
@@ -20,11 +22,11 @@ export type Command =
   | { type: 'downgrade'; id: number }
   | { type: 'repair' }
   | { type: 'endless' }
+  | { type: 'swap'; id: number; other: number }
   | { type: 'slate'; slate: SlateKind; x: number; y: number }
   | { type: 'moveSlate'; id: number; x: number; y: number }
   | { type: 'startWave' };
 
-/** The whole game without any graphics. Everything a player does goes through `dispatch`. */
 function goEndless(s: GameState): Outcome {
   if (s.phase !== 'won') return 'Win the game first.';
   s.endless = true;
@@ -44,13 +46,16 @@ const MOVES: { [K in Exclude<Command['type'], 'startWave'>]: (s: GameState, c: E
   downgrade: (s, c) => downgrade(s, c.id),
   repair,
   endless: goEndless,
+  swap: (s, c) => swap(s, c.id, c.other),
   slate: (s, c) => laySlate(s, c.slate, c.x, c.y),
   moveSlate: (s, c) => moveSlate(s, c.id, c.x, c.y),
 };
 
+/** The whole game without any graphics. Everything a player does goes through `dispatch`. */
 export class Game {
   combat: Combat | null = null;
   lastMvp: number | null = null;
+  private leaksBefore = 0;
   private routeCache: Point[] | null = null;
 
   constructor(seed: number, readonly state: GameState = newState(seed)) {}
@@ -79,6 +84,7 @@ export class Game {
     const s = this.state;
     this.combat = new Combat(s, waveFor(s.wave, s.difficulty), new Track(this.route));
     s.scraps = [];
+    this.leaksBefore = s.leaks;
     s.phase = 'wave';
     return null;
   }
@@ -112,6 +118,7 @@ export class Game {
     const mvp = s.towers.reduce<Tower | null>((best, t) => (t.waveDamage > (best?.waveDamage ?? 0) ? t : best), null);
     if (mvp) mvp.mvp = Math.min(MAX_MVP, mvp.mvp + 1);
     this.lastMvp = mvp?.id ?? null;
+    noteWave(s.feats, s.wave, s.leaks > this.leaksBefore, mvp);
   }
 
   private advance() {

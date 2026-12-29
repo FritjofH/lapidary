@@ -40,3 +40,7 @@
 .end .seed span, .end .seed-number { user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
 
 @media (max-width: 480px) { .end dl { grid-template-columns: 1fr 1fr; } }
+
+.end .awards { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.end .awards li { display: flex; align-items: center; gap: 10px; }
+.end .awards b { color: var(--brass); }

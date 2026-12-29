@@ -1,4 +1,5 @@
 import { audio } from './audio';
+import { dailyGame } from './daily';
 import { FrameWatch } from './frameWatch';
 import { Input, type Position } from './input';
 import type { KeyAction } from './keys';
@@ -19,11 +20,12 @@ import type { CombatEvent, Creep } from './sim/combat';
 import { Game, type Command } from './sim/game';
 import { recipesFor } from './sim/recipes';
 import { slateOffers } from './sim/slates';
-import { mergeResult } from './sim/round';
+import { isBuilding, mergeResult } from './sim/round';
 import { STONE, type GameState, type Tower } from './sim/state';
 import { openBestiary } from './ui/bestiaryPage';
 import { boardCursor, installCursors } from './ui/cursors';
 import { h, pageIsOpen } from './ui/dom';
+import { openDaily } from './ui/dailyPage';
 import { openEnd } from './ui/endPage';
 import { Floaters } from './ui/floaters';
 import { openHelp } from './ui/helpPage';
@@ -36,11 +38,9 @@ import { openSettings } from './ui/settingsPage';
 import { openStats } from './ui/statsPage';
 
 const SPEEDS = [1, 2, 4];
-const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', endless: 'wave', slate: 'place', moveSlate: 'place' } as const;
+const COMMAND_SOUND = { place: 'place', keep: 'keep', merge: 'merge', combine: 'special', removeStone: 'place', upgradeOdds: 'level', startWave: 'wave', wish: 'level', downgrade: 'place', repair: 'mend', swap: 'place', endless: 'wave', slate: 'place', moveSlate: 'place' } as const;
 
 const freshGame = (difficulty: Difficulty) => Game.begin((Math.random() * 2 ** 32) >>> 0, difficulty);
-
-/** The id of the tower or slate on a cell, or what the cell holds. */
 
 const BIG: readonly CreepKind[] = ['boss', 'final'];
 
@@ -64,7 +64,9 @@ export class App {
   private stone: Point | null = null;
   private hover: Hover | null = null;
   /** The slate that the next click lays down. */
-  private laying: Laying | null = null;
+  laying: Laying | null = null;
+  /** The tower that trades places with the next one clicked. */
+  swapping: number | null = null;
   private readonly input: Input;
   private readonly showCursor;
   /** The cell steered with the arrow keys; moving the mouse takes over again. */
@@ -86,7 +88,7 @@ export class App {
     this.hud = new Hud({
       send: (c) => this.send(c), select: (id) => this.select(id), setSpeed: () => this.nextSpeed(), togglePause: () => this.togglePause(),
       toggleBook: () => this.book.toggle(), showUsing: (kind) => this.book.showUsing(kind), menu: () => this.openMenu(),
-      lay: (laying) => this.lay(laying),
+      lay: (laying) => this.lay(laying), swap: (id) => this.beginSwap(id),
     });
     this.book = createRecipeBook({ state: () => this.game.state, onSelect: (id) => this.select(id) });
     this.input = new Input(canvas, {
@@ -125,6 +127,7 @@ export class App {
       h('nav', {},
         saved && item(`Continue at wave ${saved.wave}`, () => this.play(Game.load(saved)), true),
         item('New game', () => this.newGame(saved !== null), !saved),
+        item('Daily game', () => openDaily({ hasSave: saved !== null, onStart: (game) => this.play(game) })),
         item('How to play', () => openHelp()),
         h('div', { class: 'pair' }, item('Bestiary', () => openBestiary()), item('Statistics', () => openStats())),
         item('Settings', () => openSettings())));
@@ -147,7 +150,7 @@ export class App {
 
   private reset(game: Game) {
     this.game = game;
-    this.selected = this.stone = this.hover = this.cursor = this.laying = null;
+    this.selected = this.stone = this.hover = this.cursor = this.laying = this.swapping = null;
     this.debt = 0;
     this.paused = false;
     this.view.clear();
@@ -184,6 +187,7 @@ export class App {
     audio.play(horn ? 'boss' : COMMAND_SOUND[c.type]);
     if (c.type === 'startWave') audio.setMood('fight');
     if (c.type === 'combine') this.celebrate(RECIPES[c.recipe].out);
+    if (c.type === 'swap') this.hud.toast('The towers traded places.');
   }
 
   private shouldAutoStart(c: Command) {
@@ -198,7 +202,7 @@ export class App {
 
   private changed() {
     const { towers, slates } = this.game.state;
-    this.laying = null;
+    this.laying = this.swapping = null;
     if (![...towers, ...slates].some((t) => t.id === this.selected)) this.selected = null;
     if (!this.bot) saveGame(this.game.state);
     this.refreshHover();
@@ -220,8 +224,15 @@ export class App {
     this.useCell(this.view.pick(at.x, at.y));
   }
 
+  private beginSwap(id: number) {
+    this.laying = null;
+    this.swapping = id;
+    this.hud.toast('Click the tower to trade places with. Esc cancels.');
+  }
+
   private lay(laying: Laying | null) {
     this.laying = laying;
+    this.swapping = null;
     if (laying) this.hud.toast(`Click the path to lay the ${SLATES[laying.kind].name}. Esc cancels.`);
   }
 
@@ -231,6 +242,7 @@ export class App {
 
   /** Selects what stands on a cell, or places a gem there. */
   private useCell(cell: Point | null) {
+    if (cell && this.swapping !== null) { this.send({ type: 'swap', id: this.swapping, other: contentAt(this.game.state, cell) }); return; }
     if (cell && this.laying) { this.layAt(cell, this.laying); return; }
     const content = cell ? contentAt(this.game.state, cell) : 0;
     this.select(content > 0 ? content : null);
@@ -253,6 +265,7 @@ export class App {
     wish: () => this.hud.toggleWish(),
     downgrade: () => this.withSelected((t) => this.send({ type: 'downgrade', id: t.id })),
     repair: () => this.send({ type: 'repair' }),
+    swap: () => this.withSelected((t) => this.swapKey(t)),
     slate: () => this.slateKey(),
     remove: () => { if (this.stone) this.send({ type: 'removeStone', ...this.stone }); },
     next: () => this.selectNext(),
@@ -300,6 +313,10 @@ export class App {
     if (towers.length > 0) this.select(towers[(towers.findIndex((t) => t.id === this.selected) + 1) % towers.length].id);
   }
 
+  private swapKey(t: Tower) {
+    if (!t.fresh && isBuilding(this.game.state)) this.beginSwap(t.id);
+  }
+
   private selectSlot(i: number) {
     const gem = this.game.state.towers.filter((t) => t.fresh)[i];
     if (gem) this.select(gem.id);
@@ -307,7 +324,7 @@ export class App {
 
   private escape() {
     if (this.book.isOpen()) this.book.toggle(false);
-    else if (this.laying) this.laying = null;
+    else if (this.laying || this.swapping !== null) this.laying = this.swapping = null;
     else if (this.selected !== null || this.stone) this.select(null);
     else this.openMenu();
   }
@@ -318,10 +335,11 @@ export class App {
     this.lastMouse = mouse;
     const at = this.cursor ?? (mouse ? this.view.pick(mouse.x, mouse.y) : null);
     this.hover = this.title ? null : this.hoverAt(at);
-    this.showCursor(this.input.drag ?? cursorAt(this.game, this.title || this.cursor ? null : at, this.hover, this.laying));
+    this.showCursor(this.input.drag ?? cursorAt(this.game, this.title || this.cursor ? null : at, this.hover, this));
   }
 
   private hoverAt(at: Point | null): Hover | null {
+    if (this.swapping !== null) return null;
     if (this.laying) return previewSlate(this.game, at, this.laying);
     const preview = previewAt(this.game, at, this.hover);
     return this.cursor ? preview ?? { ...this.cursor, ok: true, route: null } : preview;
@@ -390,7 +408,7 @@ export class App {
     if (this.bot) return;
     clearGame();
     remember(s);
-    openEnd(s, { onAgain: () => this.play(freshGame(s.difficulty)), onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
+    openEnd(s, { onAgain: () => this.play(s.daily ? dailyGame(s.daily) : freshGame(s.difficulty)), onMenu: () => this.showTitle(), onEndless: () => this.goEndless() });
   }
 
   private goEndless() {

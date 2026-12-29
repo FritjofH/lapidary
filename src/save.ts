@@ -39,6 +39,8 @@ const SLATE_SHAPE: Record<string, Check> = { ...TOWER_SHAPE, kind: (v) => typeof
 const WISH_SHAPE: Record<string, Check> = {
   target: (v) => typeof v === 'string' && ((GEM_TYPES as readonly string[]).includes(v) || Object.hasOwn(SLATES, v)), strength: whole(1, MAX_WISH),
 };
+const isNote = (amount: string): Check => (v) => v === null || matches(v, { kind: TOWER_SHAPE.kind, wave: whole(1), [amount]: positive });
+const FEATS_SHAPE: Record<string, Check> = { strike: isNote('amount'), luck: isNote('chance'), clean: whole(0), cleanest: whole(0) };
 const listOf = (ok: Check): Check => (v) => Array.isArray(v) && v.every(ok);
 const isDifficulty: Check = (v) => typeof v === 'string' && Object.hasOwn(DIFFICULTIES, v);
 
@@ -58,6 +60,7 @@ const STATE_SHAPE: Record<string, Check> = {
   towers: (v) => Array.isArray(v) && v.every((t) => matches(t, TOWER_SHAPE)),
   kills: whole(0), leaks: whole(0),
   difficulty: isDifficulty, tests: listOf(whole(0)), slates: listOf((v) => matches(v, SLATE_SHAPE)), repairs: whole(0),
+  swaps: whole(0), feats: (v) => matches(v, FEATS_SHAPE), daily: (v) => v === null || (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v)),
   scraps: listOf((v) => typeof v === 'string' && Object.hasOwn(TOWERS, v) && TOWERS[v].gem !== undefined),
   wish: (v) => v === null || matches(v, WISH_SHAPE),
 };
@@ -90,8 +93,8 @@ export function clearGame(): void {
 /** Games saved by an older version lack what was added since. */
 function upgrade(v: unknown): unknown {
   if (typeof v !== 'object' || v === null) return v;
-  const { difficulty, tests, slates, scraps, wish, repairs, endless } = newState(0);
-  const saved = { difficulty, tests, slates, scraps, wish, repairs, endless, ...v };
+  const { difficulty, tests, slates, scraps, wish, repairs, endless, swaps, feats, daily } = newState(0);
+  const saved = { difficulty, tests, slates, scraps, wish, repairs, endless, swaps, feats, daily, ...v };
   // A wish was once just a gem type.
   return typeof saved.wish === 'string' ? { ...saved, wish: { target: saved.wish, strength: 1 } } : saved;
 }
@@ -131,7 +134,9 @@ const sameGame = (a: Result, b: Result) =>
 
 /** Adds how far an endless game got to the win it began with. That win stays as it was. */
 export function recordEndless({ seed, wave, kills }: GameState): void {
-  const list = readResults(), win = list?.find((r) => r.won && r.seed === seed);
+  const list = readResults();
+  // A daily game can be won more than once: the latest win is the one that went on.
+  const win = list?.filter((r) => r.won && r.seed === seed).sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!list || !win) return;
   Object.assign(win, { endless: wave, kills });
   write(RESULTS_KEY, list.sort(compare));

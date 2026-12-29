@@ -1,6 +1,6 @@
 import { RECIPES, TOWERS, type Effect } from '../data/towers';
 import type { Command, Game } from './game';
-import { CASTLE_HP, REPAIR_HP, repairCost, SIZE, WAYPOINTS, type Point } from '../data/balance';
+import { CASTLE_HP, REPAIR_HP, repairCost, SIZE, swapCost, WAYPOINTS, type Point } from '../data/balance';
 import { slateCost } from '../data/slates';
 import { canBuild, cellIndex, inside, isReserved } from './grid';
 import { progress, recipesFor } from './recipes';
@@ -8,7 +8,7 @@ import { isBuilding, levelCost, mergeResult } from './round';
 import { slateOffers, slateSpot } from './slates';
 import type { GameState, Tower } from './state';
 
-/** `naive` keeps the strongest gem it sees. `planner` also collects parts for recipes. `expert` also lays slates and repairs the vault. */
+/** `naive` keeps the strongest gem it sees. `planner` also collects parts for recipes. `expert` also lays slates, swaps towers and repairs the vault. */
 export type BotStyle = 'naive' | 'planner' | 'expert';
 
 /** Checkpoints to wall in, in order. */
@@ -139,9 +139,26 @@ function layBest(game: Game): Command | null {
   return cell ? { type: 'slate', slate: offer.kind, ...cell } : null;
 }
 
+/** How much a swap has to improve the pair for the bot to pay for it. */
+const SWAP_GAIN = 1.25;
+
+/** The swap that brings the strongest towers closest to the most of the walk. */
+function bestSwap({ state: s, route }: Game): Command | null {
+  // Better odds are worth more, so those are saved for first.
+  if (levelCost(s) !== null || s.gold < swapCost(s.swaps)) return null;
+  const spots = s.towers.map((t) => ({ t, worth: power(t.kind), range: Math.max(TOWERS[t.kind].range, 3) }));
+  const covers = (range: number, at: Point) => route.filter((p) => Math.hypot(p.x - at.x, p.y - at.y) <= range).length;
+  const pairs = spots.flatMap((a, i) => spots.slice(i + 1).map((b) => {
+    const now = a.worth * covers(a.range, a.t) + b.worth * covers(b.range, b.t);
+    return { id: a.t.id, other: b.t.id, now, gain: a.worth * covers(a.range, b.t) + b.worth * covers(b.range, a.t) - now };
+  }));
+  const best = pairs.reduce<(typeof pairs)[number] | null>((top, p) => (p.gain > (top?.gain ?? 0) ? p : top), null);
+  return best && best.gain > best.now * (SWAP_GAIN - 1) ? { type: 'swap', id: best.id, other: best.other } : null;
+}
+
 function spendGold(game: Game): Command | null {
   const s = game.state, worn = s.castle <= CASTLE_HP - 4 * REPAIR_HP;
-  return worn && s.gold >= repairCost(s.repairs) ? { type: 'repair' } : layBest(game);
+  return worn && s.gold >= repairCost(s.repairs) ? { type: 'repair' } : bestSwap(game) ?? layBest(game);
 }
 
 /** The bot's next command, or null while a wave runs or the game is over. */

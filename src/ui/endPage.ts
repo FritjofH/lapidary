@@ -7,6 +7,9 @@ import { bestEndless, history, testResults } from '../history';
 import { recordResult, results } from '../save';
 import type { GameState, Tower } from '../sim/state';
 import { h, markup, openPage } from './dom';
+import { tries } from '../daily';
+import { awardList } from './awards';
+import { dailyLine } from './dailyPage';
 import { kills, num, outcome, percent } from './format';
 import { towerIcon } from './icons';
 import { medalBadge } from './medals';
@@ -64,6 +67,15 @@ function damageTests(s: GameState) {
 
 interface EndActions { onAgain: () => void; onMenu: () => void; onEndless: () => void }
 
+/** The latest try, ready to send to a friend. */
+function dailyResult(date: string) {
+  const games = tries(date), last = games.at(-1);
+  if (!last) return false;
+  const line = dailyLine(date, last, games.length);
+  const copy = h('button', { onclick: () => { navigator.clipboard.writeText(line).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Could not copy'; }); } }, 'Copy result');
+  return h('section', { class: 'daily' }, h('p', { class: 'seed-number' }, line), copy);
+}
+
 function choices({ phase, endless }: GameState, actions: EndActions, press: (run: () => void) => void) {
   const won = phase === 'won';
   const button = (label: string, run: () => void, primary = false) => h('button', { class: primary && 'primary', onclick: () => press(run) }, label);
@@ -85,6 +97,8 @@ export function openEnd(state: GameState, actions: EndActions): () => void {
       stat('Wave reached', state.endless ? String(state.wave) : `${state.wave} of ${WAVES.length}`), stat('Kills', num(state.kills)),
       stat('Leaks', num(state.leaks)), stat('Vault left', `${num(state.castle)} of ${CASTLE_HP}`)),
     choices(state, actions, press),
+    state.daily !== null && dailyResult(state.daily),
+    awardList(state),
     bestTowers(state),
     state.tests.length > 0 && damageTests(state),
     h('p', { class: 'dim seed' }, `${DIFFICULTIES[state.difficulty].name} · Seed `, h('span', {}, String(state.seed))));

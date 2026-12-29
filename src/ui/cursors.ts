@@ -1,5 +1,5 @@
 /** What a click would do, shown by the shape of the pointer. */
-export type CursorKind = 'plain' | 'use' | 'place' | 'blocked' | 'stone' | 'slate' | 'pan' | 'turn';
+export type CursorKind = 'plain' | 'use' | 'place' | 'blocked' | 'stone' | 'slate' | 'swap' | 'pan' | 'turn';
 
 const EDGE = 'stroke="#1a1008" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"';
 const arrow = (light: string, dark: string) =>
@@ -28,6 +28,10 @@ const CURSORS: Record<CursorKind, { art: string; at: [number, number]; spare: st
   slate: {
     art: `${BRASS}<path d="M15 22l8-5 8 5-8 5z" fill="#9fb4c8" ${EDGE}/><path d="M15 22v3l8 5 8-5v-3l-8 5z" fill="#5f7386" ${EDGE}/>`,
     at: [2, 2], spare: 'copy',
+  },
+  swap: {
+    art: `${BRASS}<path d="M17 20h9M17 27h9" stroke="#1a1008" stroke-width="5" stroke-linecap="round"/><path d="M24 15.5l6 4.5-6 4.5zM19 22.5l-6 4.5 6 4.5z" fill="#6fe3f0" ${EDGE}/><path d="M17 20h8M18 27h8" stroke="#6fe3f0" stroke-width="2.2" stroke-linecap="round"/>`,
+    at: [2, 2], spare: 'alias',
   },
   pan: { art: `${around(`<path d="M16 2l5 6h-3v6h-4V8h-3z" fill="#f0be5a" ${EDGE}/>`, [0, 90, 180, 270])}<circle cx="16" cy="16" r="3" fill="#fff0b0" ${EDGE}/>`, at: [16, 16], spare: 'grabbing' },
   turn: {

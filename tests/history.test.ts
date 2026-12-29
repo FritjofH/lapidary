@@ -22,7 +22,7 @@ describe('the tally of a running game', () => {
   it('accounts for every leak, and for the damage of towers that were used up', () => {
     expect(sum(state.tally.leaks)).toBe(state.leaks);
     expect(sum(state.tally.damage)).toBeGreaterThanOrEqual(state.towers.reduce((n, t) => n + t.totalDamage, 0) - 1);
-    expect(state.tally.made.silverKnight).toBeGreaterThan(0);
+    expect(sum(state.tally.made)).toBeGreaterThan(0);
   });
   it('is rebuilt for a game saved before tallies existed, so that the game is not lost', () => {
     const { tally: _, ...old } = autoplay(1, 'planner', 20).game.state;

@@ -303,7 +303,7 @@ describe('the preview under the mouse', () => {
 
 describe('the pointer', () => {
   const at = (g: Game, cell: { x: number; y: number } | null, laying: Laying | null = null) =>
-    cursorAt(g, cell, laying ? previewSlate(g, cell, laying) : previewAt(g, cell, null), laying);
+    cursorAt(g, cell, laying ? previewSlate(g, cell, laying) : previewAt(g, cell, null), { laying, swapping: null });
   const open = { x: 20, y: 25 }, reserved = { x: WAYPOINTS[1].x, y: WAYPOINTS[1].y };
 
   it('says where a gem can go, and where not', () => {

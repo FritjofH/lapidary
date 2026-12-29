@@ -55,7 +55,7 @@ export class View {
   /** The slate about to be laid. */
   private sample: { key: string; model: THREE.Object3D } | null = null;
   private readonly arrows: Pool;
-  private readonly towers = new Map<number, TowerModel & { kind: string; halo: THREE.Mesh; born: number; color: THREE.Color; burn: number }>();
+  private readonly towers = new Map<number, TowerModel & Point & { kind: string; halo: THREE.Mesh; born: number; color: THREE.Color; burn: number }>();
   private readonly heights = new Map<number, number>();
   private readonly dummy = new THREE.Object3D();
   private readonly ahead = new THREE.Vector3();
@@ -291,7 +291,7 @@ export class View {
     model.root.position.copy(toWorld(t.x, t.y));
     this.scene.add(model.root);
     this.heights.set(t.id, model.height);
-    this.towers.set(t.id, { ...model, kind: t.kind, halo, born: this.time, color: def.colors[0] === 'D' ? color.clone().multiplyScalar(0.45) : color, burn: Math.max(0, ...def.effects.map((e) => (e.k === 'burn' ? e.radius : 0))) });
+    this.towers.set(t.id, { ...model, kind: t.kind, x: t.x, y: t.y, halo, born: this.time, color: def.colors[0] === 'D' ? color.clone().multiplyScalar(0.45) : color, burn: Math.max(0, ...def.effects.map((e) => (e.k === 'burn' ? e.radius : 0))) });
     this.effects.burst(toWorld(t.x, t.y, model.height), color, 12, 2.5);
   }
 
@@ -300,7 +300,7 @@ export class View {
     for (const [id, model] of this.towers) if (!live.has(id)) this.removeTower(id, model.root);
     for (const t of towers) {
       const old = this.towers.get(t.id);
-      if (old && old.kind !== t.kind) this.removeTower(t.id, old.root);
+      if (old && (old.kind !== t.kind || old.x !== t.x || old.y !== t.y)) this.removeTower(t.id, old.root);
       if (!this.towers.has(t.id)) this.addTower(t);
       const model = this.towers.get(t.id)!, age = Math.min(1, (this.time - model.born) * 3.5);
       model.gem.rotation.y += dt * (t.fresh ? 1.6 : 0.5);

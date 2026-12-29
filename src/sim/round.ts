@@ -2,8 +2,9 @@ import { CASTLE_HP, DOWNGRADE_COST, GEMS_PER_ROUND, LEVEL_COST, MAX_MVP, MAX_QUA
 import { SLATES, type SlateKind } from '../data/slates';
 import { GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/towers';
 import { canBuild, cellIndex, inside } from './grid';
+import { noteGem } from './feats';
 import { ingredients } from './recipes';
-import { random, STONE, towerById, type GameState, type Tower } from './state';
+import { gemDice, random, STONE, towerById, type GameState, type Tower } from './state';
 import { count } from './tally';
 
 /** Every command returns null when it worked, or a message for the player. */
@@ -26,12 +27,15 @@ function wishedGem(s: GameState, target: GemType | SlateKind): GemType {
 }
 
 function rollGem(s: GameState): string {
-  const granted = s.wish !== null && random(s) < WISH_CHANCE[s.wish.strength - 1] ? wishedGem(s, s.wish.target) : null;
-  const type = granted ?? GEM_TYPES[Math.floor(random(s) * GEM_TYPES.length)];
-  let roll = random(s) * 100;
+  const dice = gemDice(s, s.towers.filter((t) => t.fresh).length);
+  const luck = random(dice), any = GEM_TYPES[Math.floor(random(dice) * GEM_TYPES.length)];
+  const granted = s.wish !== null && luck < WISH_CHANCE[s.wish.strength - 1] ? wishedGem(s, s.wish.target) : null;
+  let roll = random(dice) * 100;
   const quality = ODDS[s.level - 1].findIndex((p) => (roll -= p) < 0) + 1;
   const better = granted && s.wish!.strength === MAX_WISH ? 1 : 0;
-  return `${type}${Math.min(MAX_QUALITY - 1, quality + better)}`;
+  const kind = `${granted ?? any}${Math.min(MAX_QUALITY - 1, quality + better)}`;
+  noteGem(s.feats, kind, s.wave, s.level, quality);
+  return kind;
 }
 
 /** Slates do not block the way, but nothing can be built on one. */
@@ -107,6 +111,7 @@ export function combine(s: GameState, id: number, recipe: number): Outcome {
   tower.kind = RECIPES[recipe].out;
   count(s.tally.made, tower.kind);
   tower.mvp = Math.min(MAX_MVP, Math.max(...used.map((t) => t.mvp)));
+  tower.kills = used.reduce((sum, t) => sum + t.kills, 0);
   if (tower.fresh) settle(s, tower, used);
   else petrify(s, used.filter((t) => t !== tower));
   return null;
