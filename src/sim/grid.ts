@@ -11,16 +11,22 @@ export const isReserved = (x: number, y: number, board: Board = CLASSIC) => boar
 const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 const DIAGONAL = Math.SQRT2;
 
-/** Free moves from a cell. A diagonal needs both corner cells free. */
-function forEachStep(cells: readonly number[], at: number, visit: (next: number, cost: number) => void) {
+/** A move to a cell. A diagonal needs both cells beside it free; a straight move names its own goal there. */
+interface Step { next: number; beside: number; across: number; cost: number }
+
+function stepsFrom(at: number): Step[] {
   const x = at % SIZE, y = (at - x) / SIZE;
-  for (const [dx, dy] of STEPS) {
-    const nx = x + dx, ny = y + dy;
-    if (!inside(nx, ny) || cells[cellIndex(nx, ny)] !== 0) continue;
-    const diagonal = dx !== 0 && dy !== 0;
-    if (diagonal && (cells[cellIndex(nx, y)] !== 0 || cells[cellIndex(x, ny)] !== 0)) continue;
-    visit(cellIndex(nx, ny), diagonal ? DIAGONAL : 1);
-  }
+  return STEPS.filter(([dx, dy]) => inside(x + dx, y + dy)).map(([dx, dy]) => {
+    const next = cellIndex(x + dx, y + dy), diagonal = dx !== 0 && dy !== 0;
+    return { next, beside: diagonal ? cellIndex(x + dx, y) : next, across: diagonal ? cellIndex(x, y + dy) : next, cost: diagonal ? DIAGONAL : 1 };
+  });
+}
+/** Worked out once: the search for a path asks for them thousands of times. */
+const ALL_STEPS = Array.from({ length: SIZE * SIZE }, (_, at) => stepsFrom(at));
+
+/** Free moves from a cell. */
+function forEachStep(cells: readonly number[], at: number, visit: (next: number, cost: number) => void) {
+  for (const { next, beside, across, cost } of ALL_STEPS[at]) if (cells[next] === 0 && cells[beside] === 0 && cells[across] === 0) visit(next, cost);
 }
 
 class Heap {
