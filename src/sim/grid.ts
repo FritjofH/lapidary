@@ -1,17 +1,11 @@
-import { SIZE, WAYPOINTS, type Point } from '../data/balance';
-import { hypot } from './exact';
+import { SIZE, type Point } from '../data/balance';
+import { cellIndex, CLASSIC, inside, type Board } from './board';
 
+export { cellIndex, inside };
+export { pathLength, Track } from './track';
 export type BuildError = 'outside' | 'reserved' | 'occupied' | 'blocks';
 
-export const cellIndex = (x: number, y: number) => y * SIZE + x;
-export const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < SIZE && y < SIZE;
-
-const RESERVED = new Set<number>();
-WAYPOINTS.forEach((w, i) => {
-  const r = i === 0 || i === WAYPOINTS.length - 1 ? 1 : 0;
-  for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) RESERVED.add(cellIndex(w.x + dx, w.y + dy));
-});
-export const isReserved = (x: number, y: number) => RESERVED.has(cellIndex(x, y));
+export const isReserved = (x: number, y: number, board: Board = CLASSIC) => board.reserved.has(cellIndex(x, y));
 
 // Straight moves come first, so ties resolve to straight lines.
 const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
@@ -92,10 +86,10 @@ function findLeg(cells: readonly number[], from: number, to: number): Point[] | 
 }
 
 /** The walk through all waypoints, or null when a leg is cut off. */
-export function findRoute(cells: readonly number[]): Point[] | null {
-  const route: Point[] = [{ ...WAYPOINTS[0] }];
-  for (let i = 1; i < WAYPOINTS.length; i++) {
-    const a = WAYPOINTS[i - 1], b = WAYPOINTS[i];
+export function findRoute(cells: readonly number[], { waypoints }: Board = CLASSIC): Point[] | null {
+  const route: Point[] = [{ ...waypoints[0] }];
+  for (let i = 1; i < waypoints.length; i++) {
+    const a = waypoints[i - 1], b = waypoints[i];
     const leg = findLeg(cells, cellIndex(a.x, a.y), cellIndex(b.x, b.y));
     if (!leg) return null;
     route.push(...leg);
@@ -104,8 +98,8 @@ export function findRoute(cells: readonly number[]): Point[] | null {
 }
 
 /** All waypoints are mutually reachable exactly when one flood fill finds them all. */
-function allConnected(cells: readonly number[]): boolean {
-  const start = cellIndex(WAYPOINTS[0].x, WAYPOINTS[0].y);
+export function allConnected(cells: readonly number[], { waypoints }: Board): boolean {
+  const start = cellIndex(waypoints[0].x, waypoints[0].y);
   const seen = new Uint8Array(SIZE * SIZE);
   const stack = [start];
   seen[start] = 1;
@@ -116,43 +110,14 @@ function allConnected(cells: readonly number[]): boolean {
       stack.push(next);
     });
   }
-  return WAYPOINTS.every((w) => seen[cellIndex(w.x, w.y)]);
+  return waypoints.every((w) => seen[cellIndex(w.x, w.y)]);
 }
 
-export function canBuild(cells: readonly number[], x: number, y: number): BuildError | null {
+export function canBuild(cells: readonly number[], x: number, y: number, board: Board = CLASSIC): BuildError | null {
   if (!inside(x, y)) return 'outside';
-  if (isReserved(x, y)) return 'reserved';
+  if (isReserved(x, y, board)) return 'reserved';
   if (cells[cellIndex(x, y)] !== 0) return 'occupied';
   const next = cells.slice();
   next[cellIndex(x, y)] = -1;
-  return allConnected(next) ? null : 'blocks';
+  return allConnected(next, board) ? null : 'blocks';
 }
-
-export function pathLength(path: readonly Point[]): number {
-  let sum = 0;
-  for (let i = 1; i < path.length; i++) sum += hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
-  return sum;
-}
-
-/** A path that can be sampled by distance walked. */
-export class Track {
-  readonly length: number;
-  private readonly marks: number[] = [0];
-  constructor(readonly points: readonly Point[]) {
-    for (let i = 1; i < points.length; i++) this.marks.push(this.marks[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
-    this.length = this.marks[points.length - 1];
-  }
-  at(dist: number): Point & { dx: number; dy: number } {
-    const d = Math.min(Math.max(dist, 0), this.length);
-    let lo = 0, hi = this.marks.length - 1;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (this.marks[mid] <= d) lo = mid; else hi = mid;
-    }
-    const a = this.points[lo], b = this.points[hi], len = this.marks[hi] - this.marks[lo];
-    const t = (d - this.marks[lo]) / len;
-    const dx = (b.x - a.x) / len, dy = (b.y - a.y) / len;
-    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, dx, dy };
-  }
-}
-export const AIR_TRACK = new Track(WAYPOINTS);

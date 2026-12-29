@@ -2,7 +2,9 @@ import { CASTLE_HP, MAX_MVP } from '../data/balance';
 import { TOWERS } from '../data/towers';
 import type { Creep } from './combat';
 import type { Game } from './game';
-import { cellIndex, findRoute, isReserved } from './grid';
+import { emptyCells, type Board } from './board';
+import { findRoute, cellIndex } from './grid';
+import { boardOf } from './makeBoard';
 import { slateSpot } from './slates';
 import { allSeats, gemsPerRound } from './seats';
 import { STONE, type GameState, type Phase } from './state';
@@ -35,24 +37,29 @@ function brokenTowers(s: GameState): string[] {
   for (const t of s.towers) {
     rule(TOWERS[t.kind] !== undefined, `unknown tower ${t.kind}`);
     rule(s.cells[cellIndex(t.x, t.y)] === t.id, `tower ${t.id} is not on its cell`);
-    rule(!isReserved(t.x, t.y), `tower ${t.id} stands on the path's own ground`);
     rule(t.mvp >= 0 && t.mvp <= MAX_MVP, `tower ${t.id} has ${t.mvp} MVP stacks`);
     rule(Number.isFinite(t.totalDamage), `tower ${t.id} has damage ${t.totalDamage}`);
   }
   return bad;
 }
 
+/** Rocks and ponds lie where the board has them, and the entrance, checkpoints and vault are clear. */
+function brokenGround({ cells }: GameState, board: Board): string[] {
+  const own = emptyCells(board), isRight = (cell: number, i: number) => (own[i] !== 0 || cell < STONE ? cell === own[i] : cell === 0 || !board.reserved.has(i));
+  return cells.every(isRight) ? [] : ['the ground is not that of the board'];
+}
+
 /** Everything that must hold at any moment of any game. Returns the broken rules. */
 export function brokenRules(game: Game): string[] {
-  const s = game.state, bad = [...brokenHands(s), ...brokenTowers(s), ...(game.combat?.creeps ?? []).flatMap(brokenCreep)];
+  const s = game.state, board = boardOf(s), bad = [...brokenHands(s), ...brokenTowers(s), ...brokenGround(s, board), ...(game.combat?.creeps ?? []).flatMap(brokenCreep)];
   const rule = (ok: boolean, text: string) => { if (!ok) bad.push(text); };
 
-  rule(findRoute(s.cells) !== null, 'the path is sealed');
+  rule(findRoute(s.cells, board) !== null, 'the path is sealed');
   rule(s.castle >= 0 && Number.isFinite(s.castle), `castle is ${s.castle}`);
   rule(s.phase === 'wave' || s.castle <= CASTLE_HP, `castle is over full: ${s.castle}`);
   rule((s.phase === 'lost') === (s.castle === 0), `phase ${s.phase} with castle ${s.castle}`);
   rule(new Set(s.towers.map((t) => t.id)).size === s.towers.length, 'two towers share an id');
-  rule(s.cells.filter((c) => c !== 0 && c !== STONE).length === s.towers.length, 'a cell points to a tower that is gone');
+  rule(s.cells.filter((c) => c > 0).length === s.towers.length, 'a cell points to a tower that is gone');
   for (const o of s.slates) rule(slateSpot(s, o.x, o.y, o) === null, `slate ${o.id} lies in a bad place`);
   rule(new Set([...s.towers, ...s.slates].map((t) => t.id)).size === s.towers.length + s.slates.length, 'a slate shares an id');
   return bad;

@@ -37,6 +37,9 @@ export interface Slate extends Tower { kind: SlateKind; power: number }
 /** One player's part of a round, in a game together. */
 export interface Seat { phase: Phase; scraps: string[]; wish: Wish | null; gold: number; level: number; undone?: Undone; /** Ready for the wave. */ go: boolean; /** Gone for good. */ left: boolean }
 
+/** A game on a board of its own. `board` is the number that `makeBoard` makes it from. */
+export interface Expedition { board: number }
+
 /** Plain data only: this is exactly what a save file holds. */
 export interface GameState {
   version: 1;
@@ -78,6 +81,8 @@ export interface GameState {
   at?: number;
   /** Only in a race with attacks. */
   raids?: Raids;
+  /** Only in an expedition. */
+  expedition?: Expedition;
 }
 
 export const STONE = -1;

@@ -1,8 +1,10 @@
 import { RECIPES, TOWERS, type Effect } from '../data/towers';
 import type { Command, Game } from './game';
-import { CASTLE_HP, REPAIR_HP, repairCost, SIZE, swapCost, WAYPOINTS, type Point } from '../data/balance';
+import { CASTLE_HP, REPAIR_HP, repairCost, SIZE, swapCost, type Point } from '../data/balance';
 import { slateCost } from '../data/slates';
+import { CLASSIC, type Board } from './board';
 import { canBuild, cellIndex, inside, isReserved } from './grid';
+import { boardOf } from './makeBoard';
 import { progress, recipesFor } from './recipes';
 import { ownGems } from './seats';
 import { isBuilding, levelCost, mergeResult } from './round';
@@ -20,10 +22,10 @@ const SPIRAL_ARMS = 8;
  * Walls of a one-cell corridor that spirals out from a checkpoint. Creeps have to walk it in and out again,
  * so it gains far more than a wall they can go around. Inner walls come first: each part works on its own.
  */
-function spiralWalls(center: Point): Point[] {
+function spiralWalls(center: Point, board: Board): Point[] {
   const corridor = spiral(center), open = new Set(corridor.map(key));
   const mouth = corridor[corridor.length - 1];
-  const isWall = (p: Point) => inside(p.x, p.y) && !isReserved(p.x, p.y) && !open.has(key(p)) && p.y >= mouth.y;
+  const isWall = (p: Point) => inside(p.x, p.y) && !isReserved(p.x, p.y, board) && !open.has(key(p)) && p.y >= mouth.y;
   const walls = new Map(corridor.slice(0, -1).flatMap(around).filter(isWall).map((p) => [key(p), p]));
   return [...walls.values()];
 }
@@ -40,13 +42,19 @@ function spiral(center: Point): Point[] {
   return cells;
 }
 
-const MAZE: Point[] = SPIRALS.flatMap((i) => spiralWalls(WAYPOINTS[i]));
+interface Maze { walls: Point[]; cells: Set<number> }
+const mazes = new WeakMap<Board, Maze>();
+function mazeOn(board: Board): Maze {
+  const known = mazes.get(board);
+  if (known) return known;
+  const walls = SPIRALS.flatMap((i) => spiralWalls(board.waypoints[i], board)), maze = { walls, cells: new Set(walls.map(key)) };
+  mazes.set(board, maze);
+  return maze;
+}
 
-const PLANNED = new Set(MAZE.map(key));
-
-export function nextMazeCell(cells: readonly number[], taken: readonly Point[] = []): Point {
-  const free = (p: Point) => !taken.some((o) => o.x === p.x && o.y === p.y) && canBuild(cells, p.x, p.y) === null;
-  const planned = MAZE.find(free);
+export function nextMazeCell(cells: readonly number[], taken: readonly Point[] = [], board = CLASSIC): Point {
+  const free = (p: Point) => !taken.some((o) => o.x === p.x && o.y === p.y) && canBuild(cells, p.x, p.y, board) === null;
+  const planned = mazeOn(board).walls.find(free);
   if (planned) return planned;
   for (let i = 0; i < cells.length; i++) {
     const x = i % SIZE, y = Math.floor(i / SIZE);
@@ -129,7 +137,7 @@ const SLATE_LEVEL = 5;
 /** Where a slate meets creatures most often: the free cell with the most of the walk close by. */
 function busiestCell({ state: s, route }: Game): Point | null {
   const near = (p: Point) => route.filter((o) => Math.hypot(o.x - p.x, o.y - p.y) <= 1.6).length;
-  const spots = route.filter((p) => slateSpot(s, p.x, p.y) === null && !PLANNED.has(key(p)));
+  const planned = mazeOn(boardOf(s)).cells, spots = route.filter((p) => slateSpot(s, p.x, p.y) === null && !planned.has(key(p)));
   return spots.length === 0 ? null : spots.reduce((a, b) => (near(b) > near(a) ? b : a));
 }
 
@@ -167,7 +175,7 @@ export function nextMove(game: Game, style: BotStyle): Command | null {
   const s = game.state;
   if (!isBuilding(s)) return null;
   if (s.gold >= (levelCost(s) ?? Infinity)) return { type: 'upgradeOdds' };
-  if (s.phase === 'place') return { type: 'place', ...nextMazeCell(s.cells, s.slates) };
+  if (s.phase === 'place') return { type: 'place', ...nextMazeCell(s.cells, s.slates, boardOf(s)) };
   if (s.phase === 'choose') return choose(s, style);
   if (style === 'naive') return { type: 'startWave' };
   return upgradeKept(s) ?? (style === 'expert' ? spendGold(game) : null) ?? { type: 'startWave' };

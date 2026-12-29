@@ -3,7 +3,8 @@ import { attackOf, FINAL_COATS, typeFactor, type ArmorType } from '../data/armor
 import { slateDef } from '../data/slates';
 import { TOWERS, type AuraStat, type CurseStat, type Effect, type TowerDef } from '../data/towers';
 import { PACKRAT, type CreepKind, type Wave } from '../data/waves';
-import { AIR_TRACK, type Track } from './grid';
+import type { Track } from './grid';
+import { boardOf } from './makeBoard';
 import { hypot, power } from './exact';
 import { earn } from './seats';
 import { random, type GameState, type Slate, type Tower } from './state';
@@ -144,6 +145,7 @@ export class Combat {
   private readonly cursers: Fighter[];
   private readonly burners: Fighter[];
   private readonly traps: Fighter[];
+  private readonly sky: Track;
   /** Damage dealt to a colossus. */
   testScore = 0;
   /** When the colossus died, in seconds since it came. */
@@ -152,6 +154,7 @@ export class Combat {
   constructor(private readonly state: GameState, readonly wave: Wave, readonly ground: Track, raids: readonly Wave[] = []) {
     this.troops = [wave, ...raids].map((w, i) => ({ wave: w, left: w.count, wait: i * RAID_GAP }));
     this.fighters = buildFighters(state.towers, state.slates);
+    this.sky = boardOf(state).air;
     this.traps = state.slates.map(slateFighter);
     const all = [...this.fighters, ...this.traps];
     this.cursers = all.filter((f) => find(f.def, 'curse'));
@@ -191,7 +194,7 @@ export class Combat {
     const air = w.kind === 'flying';
     this.creeps.push({
       id: this.spawned++, kind: w.kind, hp: w.hp, maxHp: w.hp, speed: w.speed, armor: w.armor, magic: w.magic,
-      bounty: w.bounty, leak: w.leak, air, dist: 0, lap: 0, ...(air ? AIR_TRACK : this.ground).at(0),
+      bounty: w.bounty, leak: w.leak, air, dist: 0, lap: 0, ...(air ? this.sky : this.ground).at(0),
       slow: { value: 0, left: 0 }, shred: { value: 0, left: 0 }, poison: { value: 0, left: 0, by: null }, stun: 0, free: 0, coat: w.coat, gilded: w.gilded,
       curse: { slow: 0, armor: 0, magic: 0 }, gone: false,
     });
@@ -201,7 +204,7 @@ export class Combat {
     this.applyCurses(c);
     if (c.stun > 0) { c.stun -= TICK; return; }
     c.dist += speedNow(c) * TICK;
-    const track = c.air ? AIR_TRACK : this.ground;
+    const track = c.air ? this.sky : this.ground;
     Object.assign(c, track.at(c.dist));
     if (c.dist < track.length) return;
     if (c.kind === 'packrat') this.startOver(c);

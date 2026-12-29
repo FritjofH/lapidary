@@ -1,6 +1,7 @@
 import { GEMS_PER_ROUND, type Point } from './data/balance';
 import { history } from './history';
 import { nextMazeCell } from './sim/bot';
+import { boardOf } from './sim/makeBoard';
 import { isBuilding, levelCost, mergeResult } from './sim/round';
 import type { GameState } from './sim/state';
 
@@ -54,6 +55,6 @@ export function hintFor(s: GameState): Hint | null {
 /** Where the gems that are left in this round do most good. */
 export function goodCells(s: GameState): Point[] {
   const cells: Point[] = [], left = s.phase === 'place' ? COUNT - s.towers.filter((t) => t.fresh).length : 0;
-  while (cells.length < left) cells.push(nextMazeCell(s.cells, cells));
+  while (cells.length < left) cells.push(nextMazeCell(s.cells, cells, boardOf(s)));
   return cells;
 }

@@ -1,7 +1,9 @@
 import type { Point } from './data/balance';
 import type { SlateKind } from './data/slates';
 import type { Game } from './sim/game';
+import type { Board } from './sim/board';
 import { cellIndex, findRoute } from './sim/grid';
+import { boardOf } from './sim/makeBoard';
 import { canPlace, isBuilding } from './sim/round';
 import { slateSpot } from './sim/slates';
 import { STONE, towerById, type GameState, type Slate } from './sim/state';
@@ -17,7 +19,7 @@ export function previewAt(game: Game, cell: Point | null, last: Hover | null): H
   if (!cell || cells[cellIndex(cell.x, cell.y)] !== 0) return null;
   if (last && isSame(last, cell)) return last;
   const ok = canPlace(game.state, cell.x, cell.y) === null;
-  return { ...cell, ok, route: ok && touches(game.route, cell) ? routeWith(cells, cell) : null };
+  return { ...cell, ok, route: ok && touches(game.route, cell) ? routeWith(cells, cell, boardOf(game.state)) : null };
 }
 
 /** What the player is about to lay down: a new slate, or one that moves. */
@@ -61,8 +63,8 @@ export function cursorAt({ state }: Game, cell: Point | null, hover: Hover | nul
 
 const touches = (route: readonly Point[], c: Point) => route.some((p) => Math.max(Math.abs(p.x - c.x), Math.abs(p.y - c.y)) <= 1);
 
-function routeWith(cells: readonly number[], c: Point) {
+function routeWith(cells: readonly number[], c: Point, board: Board) {
   const next = cells.slice();
   next[cellIndex(c.x, c.y)] = STONE;
-  return findRoute(next);
+  return findRoute(next, board);
 }

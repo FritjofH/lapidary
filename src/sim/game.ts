@@ -6,7 +6,9 @@ import type { GemType } from '../data/towers';
 import { extraAfter, isWild, waveFor, WAVES, type Wave } from '../data/waves';
 import { Combat } from './combat';
 import { noteWave } from './feats';
+import { emptyCells } from './board';
 import { findRoute, Track } from './grid';
+import { boardOf } from './makeBoard';
 import { raid, raided, takeRaids } from './raids';
 import { combine, downgrade, keep, merge, place, removeStone, repair, undo, upgradeOdds, isBuilding, wish, type Outcome } from './round';
 import { as, clearScraps, earn, everyoneIsReady, finishRound, give, openSeats, players, setPhase, setReady, sit, sitsHere, standUp } from './seats';
@@ -75,6 +77,13 @@ export class Game {
 
   static begin(seed: number, difficulty: Difficulty) { return new Game(seed, newState(seed, difficulty)); }
 
+  /** A game alone on a new board. The same `board` number is the same board, whatever gems come. */
+  static expedition(seed: number, difficulty: Difficulty, board: number) {
+    const state: GameState = { ...newState(seed, difficulty), expedition: { board } };
+    state.cells = emptyCells(boardOf(state));
+    return new Game(seed, state);
+  }
+
   /** A game for several players, seen from the place of one of them. */
   static together(seed: number, difficulty: Difficulty, seats: number, at = 0) {
     const game = Game.begin(seed, difficulty);
@@ -86,7 +95,7 @@ export class Game {
   /** Saves are only taken between waves, so there is never a fight to restore. */
   static load(state: GameState) { return new Game(state.seed, state); }
 
-  get route(): Point[] { return (this.routeCache ??= findRoute(this.state.cells)!); }
+  get route(): Point[] { return (this.routeCache ??= findRoute(this.state.cells, boardOf(this.state))!); }
 
   dispatch(c: Command): Outcome {
     const outcome = this.run(c);

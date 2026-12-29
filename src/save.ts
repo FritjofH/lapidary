@@ -6,9 +6,9 @@ import { GEM_TYPES, TOWERS } from './data/towers';
 import { WAVES } from './data/waves';
 import { brokenRules } from './sim/check';
 import { Game } from './sim/game';
-import { isReserved } from './sim/grid';
+import { POND } from './sim/board';
 import { isBuilding } from './sim/round';
-import { newState, STONE, type GameState } from './sim/state';
+import { newState, type GameState } from './sim/state';
 import { isTally, tallyOf } from './sim/tally';
 
 const SAVE_KEY = 'lapidary.save';
@@ -42,13 +42,9 @@ const WISH_SHAPE: Record<string, Check> = {
 };
 const isNote = (amount: string): Check => (v) => v === null || matches(v, { kind: TOWER_SHAPE.kind, wave: whole(1), [amount]: positive });
 const FEATS_SHAPE: Record<string, Check> = { strike: isNote('amount'), luck: isNote('chance'), clean: whole(0), cleanest: whole(0) };
+const EXPEDITION_SHAPE: Record<string, Check> = { board: whole(0, 0xffffffff) };
 const listOf = (ok: Check): Check => (v) => Array.isArray(v) && v.every(ok);
 const isDifficulty: Check = (v) => typeof v === 'string' && Object.hasOwn(DIFFICULTIES, v);
-
-const freeOrBuildable = (cell: unknown, i: number) => {
-  const x = i % SIZE, y = Math.floor(i / SIZE);
-  return whole(STONE)(cell) && (cell === 0 || !isReserved(x, y));
-};
 
 /** Far beyond what any vault can hold in endless mode. */
 const MOST_WAVES = 999;
@@ -57,13 +53,14 @@ const STATE_SHAPE: Record<string, Check> = {
   version: (v) => v === 1, seed: finite, rng: whole(0, 0xffffffff),
   phase: (v) => v === 'place' || v === 'choose' || v === 'ready',
   wave: whole(1, MOST_WAVES), endless: bool, castle: whole(1, CASTLE_HP), gold: positive, level: whole(1, ODDS.length), nextId: whole(1),
-  cells: (v) => Array.isArray(v) && v.length === SIZE * SIZE && v.every(freeOrBuildable),
+  cells: (v) => Array.isArray(v) && v.length === SIZE * SIZE && v.every(whole(POND)),
   towers: (v) => Array.isArray(v) && v.every((t) => matches(t, TOWER_SHAPE)),
   kills: whole(0), leaks: whole(0),
   difficulty: isDifficulty, tests: listOf(whole(0)), testTimes: listOf((v) => v === null || positive(v)), slates: listOf((v) => matches(v, SLATE_SHAPE)), repairs: whole(0),
   swaps: whole(0), feats: (v) => matches(v, FEATS_SHAPE), daily: (v) => v === null || (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v)),
   scraps: listOf((v) => typeof v === 'string' && Object.hasOwn(TOWERS, v) && TOWERS[v].gem !== undefined),
   wish: (v) => v === null || matches(v, WISH_SHAPE),
+  expedition: (v) => v === undefined || matches(v, EXPEDITION_SHAPE),
   undone: (v) => v === undefined || matches(v, { wave: whole(1), kind: (k) => k === null || TOWER_SHAPE.kind(k) }),
 };
 

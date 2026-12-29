@@ -2,6 +2,7 @@ import { SLATE_GAP, SLATE_KINDS, SLATES, slateCost, type SlateKind } from '../da
 import { TOWERS, type GemType } from '../data/towers';
 import { hypot } from './exact';
 import { cellIndex, inside, isReserved } from './grid';
+import { boardOf } from './makeBoard';
 import { isBuilding, type Outcome } from './round';
 import type { GameState, Slate } from './state';
 
@@ -25,7 +26,7 @@ export function slateOffers(s: GameState): SlateOffer[] {
 /** Why a slate cannot lie on a cell, or null. `moving` is the slate that would leave its old place. */
 export function slateSpot(s: GameState, x: number, y: number, moving?: Slate): Outcome {
   if (!inside(x, y)) return 'That is off the map.';
-  if (isReserved(x, y)) return 'Keep the entrance, checkpoints and vault clear.';
+  if (isReserved(x, y, boardOf(s))) return 'Keep the entrance, checkpoints and vault clear.';
   if (s.cells[cellIndex(x, y)] !== 0) return 'A slate has to lie where creatures can walk.';
   const crowded = s.slates.some((o) => o !== moving && hypot(o.x - x, o.y - y) < SLATE_GAP);
   return crowded ? `Slates must lie at least ${SLATE_GAP} cells apart.` : null;

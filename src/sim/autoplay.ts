@@ -46,7 +46,12 @@ function fight(game: Game): WaveLog {
 
 /** Plays one full game, checking the rules as it goes. Throws on the first broken one. With a `lastWave` past the last boss, a winner goes on in endless mode. */
 export function autoplay(seed: number, style: BotStyle, lastWave = WAVES.length, difficulty: Difficulty = 'normal', team = 1): GameLog {
-  const game = team === 1 ? Game.begin(seed, difficulty) : Game.together(seed, difficulty, team), s = game.state, waves: WaveLog[] = [];
+  return autoplayOn(team === 1 ? Game.begin(seed, difficulty) : Game.together(seed, difficulty, team), style, lastWave);
+}
+
+/** The same for a game that has begun already. */
+export function autoplayOn(game: Game, style: BotStyle, lastWave = WAVES.length): GameLog {
+  const s = game.state, { seed } = s, waves: WaveLog[] = [];
   const over = () => s.phase === 'lost' || s.wave > lastWave || (s.phase === 'won' && lastWave === WAVES.length);
   while (!over()) {
     if (s.phase === 'won') make(game, { type: 'endless' });

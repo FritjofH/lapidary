@@ -3,6 +3,7 @@ import { SLATES, type SlateKind } from '../data/slates';
 import { GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/towers';
 import { petrify } from './cells';
 import { canBuild, cellIndex, inside } from './grid';
+import { boardOf } from './makeBoard';
 import { noteGem } from './feats';
 import { ingredients } from './recipes';
 import { gemsPerRound, isOwn, ownGems } from './seats';
@@ -44,7 +45,7 @@ function rollGem(s: GameState): string {
 const heldGem = (s: GameState) => (s.undone?.wave === s.wave ? s.undone.kind : null);
 
 /** Slates do not block the way, but nothing can be built on one. */
-export const canPlace = (s: GameState, x: number, y: number) => (s.slates.some((o) => o.x === x && o.y === y) ? 'occupied' : canBuild(s.cells, x, y));
+export const canPlace = (s: GameState, x: number, y: number) => (s.slates.some((o) => o.x === x && o.y === y) ? 'occupied' : canBuild(s.cells, x, y, boardOf(s)));
 
 export function place(s: GameState, { x, y }: Point): Outcome {
   if (s.phase !== 'place') return s.phase === 'choose' ? 'Choose a gem to keep first.' : 'You can only place gems between waves.';
