@@ -1,4 +1,6 @@
-const WINDOW = 90;
+const WINDOW = 15;
+/** Frames that count as one, because a limit can make short and long ones take turns. */
+const GROUP = 6;
 const SLOW_MS = 1000 / 55;
 /** A gap this long is a hidden tab or a hitch, not a slow graphics card. */
 const GAP_MS = 200;
@@ -11,17 +13,21 @@ const WORTH_IT = 0.93;
  */
 export class FrameWatch {
   private times: number[] = [];
+  private group: number[] = [];
   private before: number | null = null;
   private done = false;
   constructor(private readonly onSlow: () => void, private readonly onUseless: () => void) {}
 
   add(ms: number) {
     if (this.done) return;
-    if (ms > GAP_MS) { this.times = []; return; }
-    this.times.push(ms);
+    if (ms > GAP_MS) { this.times = []; this.group = []; return; }
+    this.group.push(ms);
+    if (this.group.length < GROUP) return;
+    this.times.push(this.group.reduce((sum, t) => sum + t) / GROUP);
+    this.group = [];
     if (this.times.length < WINDOW) return;
     // The middle frame, so that a few hitches do not count as slow drawing.
-    this.judge(this.times.sort((a, b) => a - b)[WINDOW / 2]);
+    this.judge(this.times.sort((a, b) => a - b)[Math.floor(WINDOW / 2)]);
     this.times = [];
   }
 

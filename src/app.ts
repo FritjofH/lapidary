@@ -9,7 +9,9 @@ import type { Difficulty } from './data/difficulty';
 import { SLATES } from './data/slates';
 import { RECIPES, TOWERS } from './data/towers';
 import { PACKRAT, type CreepKind } from './data/waves';
-import { contentAt, cursorAt, previewAt, previewSlate, type Hover, type Laying } from './preview';
+import { foeAt } from './foe';
+import { Pacer, rateFor } from './pacer';
+import { aimLay, aimSwap, contentAt, cursorAt, previewAt, previewSlate, type Hover, type Laying } from './preview';
 import { Coop, type Pace } from './coop';
 import { Race } from './race';
 import { Link, relayAddress } from './net/link';
@@ -33,7 +35,7 @@ import { slateOffers } from './sim/slates';
 import { isBuilding, mergeResult } from './sim/round';
 import { STONE, type GameState, type Tower } from './sim/state';
 import { openBestiary } from './ui/bestiaryPage';
-import { boardCursor, installCursors } from './ui/cursors';
+import { boardCursor, installCursors, type CursorKind } from './ui/cursors';
 import { h, pageIsOpen } from './ui/dom';
 import { openDaily } from './ui/dailyPage';
 import { openEnd } from './ui/endPage';
@@ -78,6 +80,8 @@ export class App {
   private recorder: Recorder | null = null;
   private closeEnd: (() => void) | null = null;
   private selected: number | null = null;
+  /** The creature that the panel is about. */
+  private foe: Creep | null = null;
   private stone: Point | null = null;
   private hover: Hover | null = null;
   /** The slate that the next click lays down. */
@@ -92,9 +96,12 @@ export class App {
   /** Where a finger was last, for teammates to see. */
   private tapped: Point | null = null;
   private readonly smooth = new FrameWatch(() => this.view.lowerResolution(), () => this.view.undoLowerResolution());
+  private readonly pacer = new Pacer();
   private speed = 1;
   private paused = false;
   private debt = 0;
+  /** How far the picture is between two ticks. */
+  private alpha = 0;
   private last = performance.now();
   private bot: BotOptions | null = null;
   private botWait = 0;
@@ -128,12 +135,22 @@ export class App {
       this.followInvitation();
     }
     const loop = (now: number) => {
-      this.smooth.add(now - this.last);
+      requestAnimationFrame(loop);
+      const limit = this.rate();
+      if (!this.pacer.due(now, limit)) return;
+      // A picture that waits for its turn says nothing about how fast the graphics card is.
+      if (limit >= 60) this.smooth.add(now - this.last);
       this.frame(Math.min(0.1, (now - this.last) / 1000));
       this.last = now;
-      requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+  }
+
+  private rate() {
+    return rateFor(settings.rate, {
+      wave: !this.title && this.game.state.phase === 'wave', stopped: this.pace.paused || pageIsOpen(),
+      focused: document.hasFocus(), sinceInput: (performance.now() - this.input.usedAt) / 1000,
+    });
   }
 
   // --- Screens ---
@@ -225,7 +242,7 @@ export class App {
   private reset(game: Game) {
     this.game = game;
     this.recorder = null;
-    this.selected = this.stone = this.hover = this.cursor = this.laying = this.swapping = null;
+    this.selected = this.foe = this.stone = this.hover = this.cursor = this.laying = this.swapping = null;
     this.debt = 0;
     this.paused = false;
     this.view.clear();
@@ -322,7 +339,22 @@ export class App {
 
   private select(id: number | null) {
     this.selected = id;
-    this.stone = null;
+    this.stone = this.foe = null;
+  }
+
+  private selectFoe(creep: Creep) {
+    this.select(null);
+    this.foe = creep;
+  }
+
+  private get creeps(): readonly Creep[] {
+    const { state, combat } = this.game;
+    return state.phase === 'wave' && combat ? combat.creeps.filter((c) => !c.gone) : [];
+  }
+
+  private foeUnder(at: Position, cell: Point | null): Creep | null {
+    if (this.creeps.length === 0) return null;
+    return foeAt(this.view.spotsOf(this.creeps, this.alpha), at, cell !== null && contentAt(this.game.state, cell) > 0);
   }
 
   private get pace(): Pace {
@@ -341,28 +373,33 @@ export class App {
   private click(at: Position) {
     this.cursor = null;
     this.tapped = this.input.mouse ? null : this.view.groundAt(at.x, at.y);
-    this.useCell(this.view.pick(at.x, at.y));
+    const cell = this.view.pick(at.x, at.y), foe = this.foeUnder(at, cell);
+    if (foe) this.selectFoe(foe);
+    else this.useCell(cell);
   }
 
   private beginSwap(id: number) {
-    this.laying = null;
-    this.swapping = id;
-    this.hud.toast('Click the tower to trade places with. Esc cancels.');
+    Object.assign(this, aimSwap(this, id));
+    if (this.swapping !== null) this.hud.toast('Click the tower to trade places with.');
   }
 
-  private lay(laying: Laying | null) {
-    this.laying = laying;
-    this.swapping = null;
-    if (laying) this.hud.toast(`Click the path to lay the ${SLATES[laying.kind].name}. Esc cancels.`);
+  private lay(next: Laying) {
+    Object.assign(this, aimLay(this, next));
+    if (this.laying) this.hud.toast(`Click the path to lay the ${SLATES[next.kind].name}.`);
   }
 
   private layAt(cell: Point, { kind, moving }: Laying) {
     this.send(moving ? { type: 'moveSlate', id: moving.id, ...cell } : { type: 'slate', slate: kind, ...cell });
   }
 
+  private swapWith(other: number, id: number) {
+    if (other === id) this.swapping = null;
+    else this.send({ type: 'swap', id, other });
+  }
+
   /** Selects what stands on a cell, or places a gem there. */
   private useCell(cell: Point | null) {
-    if (cell && this.swapping !== null) { this.send({ type: 'swap', id: this.swapping, other: contentAt(this.game.state, cell) }); return; }
+    if (cell && this.swapping !== null) { this.swapWith(contentAt(this.game.state, cell), this.swapping); return; }
     if (cell && this.laying) { this.layAt(cell, this.laying); return; }
     const content = cell ? contentAt(this.game.state, cell) : 0;
     this.select(content > 0 ? content : null);
@@ -389,6 +426,7 @@ export class App {
     slate: () => this.slateKey(),
     remove: () => { if (this.stone) this.send({ type: 'removeStone', ...this.stone }); },
     next: () => this.selectNext(),
+    foe: () => this.selectNextFoe(),
     speed: () => this.nextSpeed(), pause: () => this.togglePause(),
     book: () => this.book.toggle(), help: () => { openHelp(); },
     turnLeft: () => this.view.orbit(-0.12, 1), turnRight: () => this.view.orbit(0.12, 1),
@@ -434,6 +472,12 @@ export class App {
     if (towers.length > 0) this.select(towers[(towers.findIndex((t) => t.id === this.selected) + 1) % towers.length].id);
   }
 
+  private selectNextFoe() {
+    const { creeps } = this;
+    if (creeps.length > 0) this.selectFoe(creeps[(this.foe ? creeps.indexOf(this.foe) + 1 : 0) % creeps.length]);
+    else this.hud.toast('No creature is out there now.', 'bad');
+  }
+
   private swapKey(t: Tower) {
     if (!t.fresh && isBuilding(this.game.state)) this.beginSwap(t.id);
   }
@@ -446,7 +490,7 @@ export class App {
   private escape() {
     if (this.book.isOpen()) this.book.toggle(false);
     else if (this.laying || this.swapping !== null) this.laying = this.swapping = null;
-    else if (this.selected !== null || this.stone) this.select(null);
+    else if (this.selected !== null || this.stone || this.foe) this.select(null);
     else this.openMenu();
   }
 
@@ -456,7 +500,12 @@ export class App {
     this.lastMouse = mouse;
     const at = this.cursor ?? (mouse ? this.view.pick(mouse.x, mouse.y) : null);
     this.hover = this.title ? null : this.hoverAt(at);
-    this.showCursor(this.input.drag ?? cursorAt(this.game, this.title || this.cursor ? null : at, this.hover, this));
+    this.showCursor(this.input.drag ?? this.cursorOver(this.title || this.cursor ? null : at));
+  }
+
+  private cursorOver(cell: Point | null): CursorKind {
+    const { mouse } = this.input;
+    return cell && mouse && this.foeUnder(mouse, cell) ? 'use' : cursorAt(this.game, cell, this.hover, this);
   }
 
   private hoverAt(at: Point | null): Hover | null {
@@ -470,14 +519,15 @@ export class App {
 
   /** One frame. Public so that a test can step the game while the browser holds back a covered window. */
   frame(dt: number) {
-    const alpha = this.coop ? this.together(this.coop, dt) : this.alone(dt);
+    this.alpha = this.coop ? this.together(this.coop, dt) : this.alone(dt);
+    if (this.foe && !this.creeps.includes(this.foe)) this.foe = null;
     this.input.forEachPan((right, down) => this.view.pan(right, down, dt));
     this.refreshHover();
     if (this.title) this.view.drift(dt);
     this.race?.update(this.game.state, dt);
-    this.view.render(this.game, { dt, alpha, selected: this.selected, hover: this.hover });
+    this.view.render(this.game, { dt, alpha: this.alpha, selected: this.selected, foe: this.foe, hover: this.hover });
     this.drainEvents();
-    if (!this.title) this.hud.update({ game: this.game, selected: this.selected, stone: this.stone, laying: this.laying, speed: this.pace.speed, paused: this.pace.paused });
+    if (!this.title) this.hud.update({ game: this.game, selected: this.selected, foe: this.foe, stone: this.stone, laying: this.laying, swapping: this.swapping, speed: this.pace.speed, paused: this.pace.paused });
   }
 
   /** Both return how far the picture is between two ticks. An open page stops only a game alone. */

@@ -1,0 +1,12 @@
+.creature .health { position: relative; height: 24px; border: 1px solid #1a1008; border-radius: 5px; background: #1a120a; box-shadow: inset 0 2px 5px #000a; overflow: hidden; }
+.creature .health i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg, #6fae45, #4a7f2c); }
+.creature .health i.low { background: linear-gradient(180deg, #d9573f, #a33524); }
+.creature .health span { position: relative; display: block; text-align: center; font-size: 13px; line-height: 22px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000; }
+.info.creature dd em { color: var(--dim); }
+.creature p { font-size: 13px; line-height: 1.35; color: var(--dim); }
+/* As many rows as creatures often have, so that the panel does not jump. */
+.info.creature .conditions { min-height: 64px; align-content: start; }
+.creature .conditions li { display: grid; grid-template-columns: max-content 1fr auto; gap: 8px; }
+.creature .conditions li b { color: var(--brass); }
+.creature .conditions small { color: var(--dim); font-variant-numeric: tabular-nums; }
+.creature .conditions .none { color: var(--dim); display: block; }

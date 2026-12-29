@@ -4,6 +4,8 @@ export interface Settings {
   music: number;
   muted: boolean;
   quality: 'low' | 'medium' | 'high';
+  /** How often the picture is redrawn, which is what drains a battery. */
+  rate: 'saving' | 'smooth' | 'full';
   showPath: boolean;
   screenShake: boolean;
   autoStart: boolean;
@@ -19,15 +21,15 @@ const KEY = 'lapidary.settings';
 // A phone has no room for the meter beside the board.
 const roomy = () => !globalThis.matchMedia?.('(max-width: 720px)').matches;
 const DEFAULTS: Settings = {
-  sound: 0.6, music: 0.35, muted: false, quality: 'high',
+  sound: 0.6, music: 0.35, muted: false, quality: 'high', rate: 'smooth',
   showPath: true, screenShake: true, autoStart: false, damageNumbers: true, meter: roomy(), waveInfo: false, pointers: true,
 };
 
 const volume = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
-const quality = (value: unknown, fallback: Settings['quality']) =>
-  value === 'low' || value === 'medium' || value === 'high' ? value : fallback;
+const QUALITIES = ['low', 'medium', 'high'] as const, RATES = ['saving', 'smooth', 'full'] as const;
+const oneOf = <T extends string>(all: readonly T[], value: unknown, fallback: T) => all.find((known) => known === value) ?? fallback;
 
 function validate(raw: unknown, fallback: Settings): Settings {
   const from = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<keyof Settings, unknown>;
@@ -35,7 +37,8 @@ function validate(raw: unknown, fallback: Settings): Settings {
     sound: volume(from.sound, fallback.sound),
     music: volume(from.music, fallback.music),
     muted: flag(from.muted, fallback.muted),
-    quality: quality(from.quality, fallback.quality),
+    quality: oneOf(QUALITIES, from.quality, fallback.quality),
+    rate: oneOf(RATES, from.rate, fallback.rate),
     showPath: flag(from.showPath, fallback.showPath),
     screenShake: flag(from.screenShake, fallback.screenShake),
     autoStart: flag(from.autoStart, fallback.autoStart),

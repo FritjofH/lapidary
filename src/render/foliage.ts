@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { art, type Part } from './assets';
 import { Pool } from './pool';
+import { Thinned } from './thinned';
 
 const time = { value: 0 };
 export const blowWind = (seconds: number) => { time.value = seconds; };
@@ -38,9 +39,9 @@ function softenNormals(geometry: THREE.BufferGeometry) {
   }
 }
 
-/** Many copies of one model. Shows nothing when the model did not load. */
+/** Many copies of one model that stay where they are. Shows nothing when the model did not load. */
 export class Props {
-  private readonly pools: Pool[];
+  private readonly parts: Thinned[];
   constructor(name: string, { width, sway = 0, tint, shadows = false }: PropStyle, max: number, scene: THREE.Object3D) {
     const styled = ({ geometry, material }: Part) => {
       const m = sway > 0 ? swaying(material, sway) : material.clone();
@@ -49,11 +50,10 @@ export class Props {
       if (leafy && tint) m.color.setRGB(...tint);
       const pool = new Pool(geometry, m, max, scene, shadows);
       pool.mesh.receiveShadow = true;
-      return pool;
+      return new Thinned(pool);
     };
-    this.pools = (art.fitted(name, width) ?? []).map(styled);
+    this.parts = (art.fitted(name, width) ?? []).map(styled);
   }
-  begin() { for (const p of this.pools) p.begin(); }
-  add(at: THREE.Matrix4) { for (const p of this.pools) p.add(at); }
-  end() { for (const p of this.pools) p.end(); }
+  add(at: THREE.Matrix4) { for (const p of this.parts) p.add(at); }
+  show(view: THREE.Frustum | null) { for (const p of this.parts) p.show(view); }
 }

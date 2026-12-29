@@ -78,7 +78,8 @@ const HUGE: readonly CreepKind[] = ['boss', 'final', 'test', 'packrat'];
 const FURY = 1.2;
 
 /** Share of slow and stun a creep feels. */
-const control = (c: Creep) => (HUGE.includes(c.kind) ? BOSS_CONTROL : 1);
+export const isHuge = (c: Creep) => HUGE.includes(c.kind);
+const control = (c: Creep) => (isHuge(c) ? BOSS_CONTROL : 1);
 const distance = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
 
 /** Strongest aura of each kind wins; auras of one kind do not add up. */
@@ -118,6 +119,14 @@ const slateFighter = (tower: Slate): Fighter =>
 
 /** Physical damage multiplier. Armour below zero adds damage, up to double. */
 export const armorFactor = (armor: number) => (armor >= 0 ? 1 / (1 + 0.06 * armor) : 2 - power(0.94, -armor));
+
+/** What a creep has left of speed, armour and resistance after all that was done to it. */
+export const slowNow = (c: Creep) => Math.min(MAX_SLOW, Math.max(c.slow.value, c.curse.slow)) * control(c);
+export const speedNow = (c: Creep) => (c.stun > 0 ? 0 : c.speed * (1 - slowNow(c)));
+export const armorNow = (c: Creep) => c.armor - c.shred.value - c.curse.armor;
+export const magicNow = (c: Pick<Creep, 'magic' | 'curse'>) => Math.max(-0.5, c.magic - c.curse.magic);
+export const magicDamage = (f: Fighter, c: Pick<Creep, 'magic' | 'curse' | 'coat'>, damage: number) =>
+  damage * f.boost * typeFactor(attackOf(f.def), c.coat) * (1 - magicNow(c));
 
 /** One running wave. It writes kills, gold and castle damage straight to the game state. */
 export class Combat {
@@ -177,8 +186,7 @@ export class Combat {
   private move(c: Creep) {
     this.applyCurses(c);
     if (c.stun > 0) { c.stun -= TICK; return; }
-    const slow = Math.min(MAX_SLOW, Math.max(c.slow.value, c.curse.slow)) * control(c);
-    c.dist += c.speed * (1 - slow) * TICK;
+    c.dist += speedNow(c) * TICK;
     const track = c.air ? AIR_TRACK : this.ground;
     Object.assign(c, track.at(c.dist));
     if (c.dist < track.length) return;
@@ -308,11 +316,11 @@ export class Combat {
   }
 
   private hurtPhysical(f: Fighter, c: Creep, damage: number) {
-    this.hurt(f, c, damage * typeFactor(attackOf(f.def), c.coat) * armorFactor(c.armor - c.shred.value - c.curse.armor));
+    this.hurt(f, c, damage * typeFactor(attackOf(f.def), c.coat) * armorFactor(armorNow(c)));
   }
 
   private hurtMagic(f: Fighter, c: Creep, damage: number) {
-    this.hurt(f, c, damage * f.boost * typeFactor(attackOf(f.def), c.coat) * (1 - Math.max(-0.5, c.magic - c.curse.magic)));
+    this.hurt(f, c, magicDamage(f, c, damage));
   }
 
   private hurt(f: Fighter, c: Creep, amount: number) {

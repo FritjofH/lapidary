@@ -5,7 +5,7 @@ import { GEM_NAMES, GEM_TYPES, RECIPES, TOWERS, type GemType } from '../data/tow
 import { extraAfter, GILDED, KIND_INFO, waveFor, type Wave } from '../data/waves';
 import type { Laying } from '../preview';
 import type { Command } from '../sim/game';
-import { progress, recipesFor } from '../sim/recipes';
+import { recipesFor } from '../sim/recipes';
 import { canWish, isBuilding, mergeResult } from '../sim/round';
 import { gemsPerRound, isOwn, ownGems, players } from '../sim/seats';
 import { slateOffers } from '../sim/slates';
@@ -13,27 +13,18 @@ import type { GameState, Tower, Wish } from '../sim/state';
 import { describeSlate, describeTower } from './describe';
 import { h, markup } from './dom';
 import { towerIcon } from './icons';
+import { wanted } from './recipeModel';
 
 const COUNTED: Record<number, string> = { 3: 'three', 4: 'four', 5: 'five' };
 
 export interface DockActions {
   send(c: Command): void;
   select(id: number | null): void;
-  lay(laying: Laying | null): void;
+  lay(laying: Laying): void;
   wish(): void;
 }
 
 const icon = (kind: string, size = 32) => markup(towerIcon(kind, size));
-
-/** A recipe this gem would bring closer when kept, as a line of text. */
-function wanted(s: GameState, kind: string): string | null {
-  const helped = RECIPES.map((r, i) => ({ out: TOWERS[r.out], in: r.in, ...progress(s, i, false) }))
-    .filter((r) => r.missing < r.in.length && r.in.some((k, j) => k === kind && !r.have[j]))
-    .sort((a, b) => a.missing - b.missing)[0];
-  if (!helped) return null;
-  const name = helped.out.secret ? 'a secret tower' : helped.out.name;
-  return helped.missing === 1 ? `Last part for ${name}` : `Helps ${name} (${helped.missing - 1} more after this)`;
-}
 
 /** What to bring against a wave. */
 function armorLine({ kind, coat }: Wave) {

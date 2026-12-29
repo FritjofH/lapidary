@@ -3,7 +3,7 @@ import { KILL_BONUS, killBonus, MAX_MVP, ODDS, swapCost } from '../data/balance'
 import { SLATES } from '../data/slates';
 import { TOWERS } from '../data/towers';
 import type { Laying } from '../preview';
-import { buildFighters } from '../sim/combat';
+import { buildFighters, type Creep } from '../sim/combat';
 import type { Game } from '../sim/game';
 import { canWish, isBuilding, levelCost } from '../sim/round';
 import { STONE, type GameState, type Slate, type Tower } from '../sim/state';
@@ -15,7 +15,9 @@ import { h, markup } from './dom';
 import { short as fmt } from './format';
 import { towerIcon } from './icons';
 import { Meter } from './meter';
-import { WaveInfo, waveName } from './waveInfo';
+import { FoePanel } from './foePanel';
+import { recipesUsing } from './recipeModel';
+import { waveProgress, WaveInfo, waveName } from './waveInfo';
 
 export interface HudActions extends Omit<DockActions, 'wish'> {
   setSpeed(): void;
@@ -28,20 +30,18 @@ export interface HudActions extends Omit<DockActions, 'wish'> {
   swap(id: number): void;
 }
 
-export interface HudModel { game: Game; selected: number | null; stone: Point | null; laying: Laying | null; speed: number; paused: boolean }
+export interface HudModel { game: Game; selected: number | null; foe: Creep | null; stone: Point | null; laying: Laying | null; swapping: number | null; speed: number; paused: boolean }
 
 const icon = (kind: string, size = 32) => markup(towerIcon(kind, size));
 
-/** Changes whenever the panels have to be drawn again. */
-function panelKey({ game: { state: s }, selected, stone, laying }: HudModel): string {
-  const affordable = s.gold >= (levelCost(s) ?? Infinity), stones = s.cells.filter((c) => c === STONE).length;
-  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates, s.seats?.[s.at!].go], laying?.kind, selected, stone, stones, s.slates.length, s.swaps, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp, killBonus(t.kills)])]);
-}
+/** The tower or slate that the next click moves. */
+const aimed = ({ laying, swapping }: HudModel) => laying?.moving?.id ?? swapping;
 
-function waveProgress({ testing, extra, wave, combat, state }: Game): string {
-  if (testing) return `${fmt(combat!.testScore)} of ${fmt(wave.hp)} damage`;
-  if (extra) return `${fmt(combat!.creeps[0]?.hp ?? wave.hp)} of ${fmt(wave.hp)} HP`;
-  return state.phase === 'wave' ? `${combat?.remaining ?? 0} of ${wave.count} left` : `${wave.count} × ${fmt(wave.hp)} HP`;
+/** Changes whenever the panels have to be drawn again. */
+function panelKey(m: HudModel): string {
+  const { game: { state: s }, selected, stone } = m;
+  const affordable = s.gold >= (levelCost(s) ?? Infinity), stones = s.cells.filter((c) => c === STONE).length;
+  return JSON.stringify([s.phase, s.wave, s.level, affordable, isBuilding(s) && [s.gold, s.castle, s.wish, s.scraps, s.slates, s.seats?.[s.at!].go], aimed(m), selected, stone, stones, s.slates.length, s.swaps, s.towers.map((t) => [t.id, t.kind, t.fresh, t.mvp, killBonus(t.kills)])]);
 }
 
 /** The head of a panel about something on the board. */
@@ -71,6 +71,7 @@ export class Hud {
   private readonly pause: HTMLButtonElement;
   private readonly dock: Dock;
   private readonly info = h('aside', { class: 'info panel', 'aria-label': 'Selection' });
+  private readonly foe: FoePanel;
   private readonly meter: Meter;
   private readonly waveInfo: WaveInfo;
   private toastTimer = 0;
@@ -85,7 +86,8 @@ export class Hud {
     this.dock = new Dock({ ...on, wish: () => this.toggleWish() });
     this.waveInfo = new WaveInfo(() => on.bestiary());
     this.meter = new Meter((id) => on.select(id));
-    this.side.append(this.info, this.meter.root);
+    this.foe = new FoePanel(() => on.select(null));
+    this.side.append(this.info, this.foe.root, this.meter.root);
     this.root.append(
       h('div', { class: 'hud' },
         h('div', { class: 'group' },
@@ -130,6 +132,7 @@ export class Hud {
       this.dock.draw(m.game.state, m.selected);
       this.drawInfo(m);
     }
+    this.foe.update(m.foe);
     this.meter.update(m.game, m.selected);
     this.waveInfo.update(m.game);
     this.updateRecord([...m.game.state.towers, ...m.game.state.slates].find((t) => t.id === m.selected));
@@ -165,12 +168,13 @@ export class Hud {
     this.odds.setAttribute('aria-label', `Gem odds level ${s.level}. ${this.odds.title}`);
   }
 
-  private drawInfo({ game, selected, stone }: HudModel) {
+  private drawInfo(m: HudModel) {
+    const { game, selected, stone } = m, again = selected === aimed(m);
     const s = game.state, t = s.towers.find((o) => o.id === selected), slate = s.slates.find((o) => o.id === selected);
     this.info.hidden = false;
     this.info.classList.toggle('fresh', t?.fresh ?? false);
-    if (t) this.drawTower(s, t);
-    else if (slate) this.drawSlate(s, slate);
+    if (t) this.drawTower(s, t, again);
+    else if (slate) this.drawSlate(s, slate, again);
     else this.drawStone(s, stone);
   }
 
@@ -181,15 +185,15 @@ export class Hud {
       h('div', { class: 'actions' }, h('button', { onclick: () => this.on.send({ type: 'removeStone', ...stone }) }, 'Remove ', h('kbd', {}, 'Del'))));
   }
 
-  private drawSlate(s: GameState, slate: Slate) {
+  private drawSlate(s: GameState, slate: Slate, isMoving: boolean) {
     this.info.replaceChildren(
       panelHead(slate.kind, SLATES[slate.kind].name, () => this.on.select(null)),
       h('ul', {}, ...describeSlate(slate.kind, slate.power).map((line) => h('li', {}, line))),
       h('dl', {}, h('div', {}, h('dt', {}, 'Kills'), h('dd', { 'data-kills': '' })), h('div', {}, h('dt', {}, 'Dealt'), h('dd', { 'data-damage': '' }))),
-      isBuilding(s) ? h('div', { class: 'actions' }, h('button', { onclick: () => this.on.lay({ kind: slate.kind, power: slate.power, moving: slate }) }, 'Move ', h('kbd', {}, 'L'))) : '');
+      isBuilding(s) ? h('div', { class: 'actions' }, h('button', { onclick: () => this.on.lay({ kind: slate.kind, power: slate.power, moving: slate }) }, isMoving ? 'Cancel ' : 'Move ', h('kbd', {}, 'L'))) : '');
   }
 
-  private drawTower(s: GameState, t: Tower) {
+  private drawTower(s: GameState, t: Tower, isSwapping: boolean) {
     const def = TOWERS[t.kind], f = buildFighters(s.towers, s.slates).find((o) => o.tower === t)!, attacks = def.damage > 0 ? 1 : 0;
     this.info.replaceChildren(
       panelHead(t.kind, def.name, () => this.on.select(null)),
@@ -198,13 +202,18 @@ export class Hud {
       ...(t.fresh ? [] : [recordList(t)]),
       h('div', { class: 'actions' },
         ...choices(s, t).map((c) => choiceButton(c, () => this.on.send(c.command))),
-        !t.fresh && isBuilding(s) && this.swapButton(s, t),
-        h('button', { onclick: () => this.on.showUsing(t.kind) }, 'Recipes with this')));
+        !t.fresh && isBuilding(s) && this.swapButton(s, t, isSwapping),
+        this.usesButton(t.kind)));
   }
 
-  private swapButton(s: GameState, t: Tower) {
+  /** Nothing for a tower that no known recipe asks for. */
+  private usesButton(kind: string) {
+    return recipesUsing(kind).length > 0 && h('button', { onclick: () => this.on.showUsing(kind) }, 'Recipes with this');
+  }
+
+  private swapButton(s: GameState, t: Tower, isSwapping: boolean) {
     const cost = swapCost(s.swaps);
-    return h('button', { disabled: s.gold < cost || s.towers.filter((o) => !o.fresh).length < 2, title: 'Trade places with another tower', onclick: () => this.on.swap(t.id) }, h('span', {}, `Swap · ${cost} gold`), h('kbd', {}, 'R'));
+    return h('button', { disabled: s.gold < cost || s.towers.filter((o) => !o.fresh).length < 2, title: 'Trade places with another tower', onclick: () => this.on.swap(t.id) }, h('span', {}, isSwapping ? 'Cancel swap' : `Swap · ${cost} gold`), h('kbd', {}, 'R'));
   }
 }
 

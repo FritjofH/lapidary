@@ -59,6 +59,16 @@ export const secretHint = (kind: string) => SECRET_HINTS[kind] ?? 'Nobody has ma
 export const recipesUsing = (kind: string): number[] =>
   RECIPES.flatMap((r, i) => (r.in.includes(kind) && !isHidden(r.out) ? [i] : []));
 
+/** A recipe this gem would bring closer when kept, as a line of text. */
+export function wanted(s: GameState, kind: string): string | null {
+  const helped = RECIPES.map((r, i) => ({ out: TOWERS[r.out], in: r.in, ...progress(s, i, false) }))
+    .filter((r) => r.missing < r.in.length && r.in.some((k, j) => k === kind && !r.have[j]))
+    .sort((a, b) => a.missing - b.missing)[0];
+  if (!helped) return null;
+  const name = isHidden(helped.out.id) ? 'a secret tower' : helped.out.name;
+  return helped.missing === 1 ? `Last part for ${name}` : `Helps ${name} (${helped.missing - 1} more after this)`;
+}
+
 function rank(state: GameState, recipe: number): RankedRecipe {
   const { out } = RECIPES[recipe];
   if (isHidden(out)) return { recipe, out, hidden: true, parts: [], missing: null, fresh: false };

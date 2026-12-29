@@ -28,10 +28,13 @@ export class Input {
   /** Where the mouse is over the board; null for touch. */
   mouse: Position | null = null;
   drag: Drag | null = null;
+  /** When the mouse or a key was last used. */
+  usedAt = performance.now();
   private press: Position | null = null;
   private readonly held = new Set<string>();
 
   constructor(canvas: HTMLCanvasElement, private readonly on: InputHandlers) {
+    for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) addEventListener(type, () => { this.usedAt = performance.now(); }, { passive: true, capture: true });
     addEventListener('pointerdown', on.gesture);
     addEventListener('keydown', on.gesture);
     addEventListener('keydown', (e) => this.keyDown(e));

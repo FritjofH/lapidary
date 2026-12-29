@@ -42,6 +42,11 @@ function buildingCursor(state: GameState, cell: Point, hover: Hover | null): Cur
 /** What the next click on the board is for, instead of the usual. */
 export interface Aim { laying: Laying | null; swapping: number | null }
 
+/** Choosing a swap or a slate. Choosing the same one again takes it back. */
+export const aimSwap = ({ swapping }: Aim, id: number): Aim => ({ laying: null, swapping: swapping === id ? null : id });
+const sameSlate = (a: Laying | null, b: Laying) => a?.kind === b.kind && a.power === b.power && a.moving?.id === b.moving?.id;
+export const aimLay = ({ laying }: Aim, next: Laying): Aim => ({ laying: sameSlate(laying, next) ? null : next, swapping: null });
+
 const swapCursor = (s: GameState, cell: Point, id: number): CursorKind => {
   const other = towerById(s, contentAt(s, cell));
   return other && !other.fresh && other.id !== id ? 'swap' : 'blocked';

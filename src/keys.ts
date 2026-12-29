@@ -1,5 +1,5 @@
 export type KeyAction =
-  | 'start' | 'keep' | 'merge' | 'combine' | 'odds' | 'remove' | 'next' | 'act' | 'left' | 'right' | 'up' | 'down'
+  | 'start' | 'keep' | 'merge' | 'combine' | 'odds' | 'remove' | 'next' | 'foe' | 'act' | 'left' | 'right' | 'up' | 'down'
   | 'turnLeft' | 'turnRight' | 'zoomIn' | 'zoomOut' | 'home' | 'book' | 'wish' | 'downgrade' | 'repair' | 'swap' | 'slate' | 'meter' | 'waveInfo' | 'help' | 'pause' | 'speed' | 'mute' | 'back';
 
 /** One place for every key: the game reads `codes`, the settings page shows `label` and `text`. */
@@ -16,6 +16,7 @@ export const KEYS: { action: KeyAction; codes: string[]; char?: string; label: s
   { action: 'odds', codes: ['KeyU'], label: 'U', text: 'Upgrade the odds' },
   { action: 'remove', codes: ['Delete', 'Backspace'], label: 'Del', text: 'Remove the selected stone' },
   { action: 'next', codes: ['KeyN'], label: 'N', text: 'Select the next tower' },
+  { action: 'foe', codes: ['KeyJ'], label: 'J', text: 'Select the next creature' },
   { action: 'speed', codes: ['KeyF'], label: 'F', text: 'Change speed' },
   { action: 'pause', codes: ['KeyP'], label: 'P', text: 'Pause' },
   { action: 'wish', codes: ['KeyI'], label: 'I', text: 'Wish for a gem' },
@@ -52,7 +53,7 @@ export function keyRows(): { keys: string[]; text: string }[] {
   const rows = new Map<string, string[]>();
   for (const k of KEYS) rows.set(k.text, [...(rows.get(k.text) ?? []), k.label]);
   return [
-    { keys: ['Click'], text: 'Place a gem or select a tower' }, { keys: ['Drag'], text: 'Move the camera' },
+    { keys: ['Click'], text: 'Place a gem, or select a tower or creature' }, { keys: ['Drag'], text: 'Move the camera' },
     { keys: ['Right-drag'], text: 'Turn the camera' }, { keys: ['Wheel'], text: 'Zoom' },
     { keys: ['1–5'], text: 'Select a new gem' }, ...[...rows].map(([text, keys]) => ({ keys, text })), { keys: ['W', 'A', 'S', 'D'], text: 'Move the camera' },
   ];

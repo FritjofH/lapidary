@@ -23,3 +23,11 @@ it('is not fooled into a coarser picture by a slow start under a frame cap', () 
   for (let i = 0; i < 2000; i++) watch.add(i < 10 ? 150 : 33.3);
   expect(lowered).toBe(0);
 });
+
+it('is not fooled by a screen whose refreshes do not fit the limit', () => {
+  // 60 pictures a second on a 100 Hz screen come after 20, 20 and 10 ms.
+  let lowered = 0;
+  const watch = new FrameWatch(() => lowered++, () => lowered--), gaps = [20, 20, 10];
+  for (let i = 0; i < 150; i++) watch.add(gaps[i % 3]);
+  expect(lowered).toBe(0);
+});

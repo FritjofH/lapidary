@@ -8,7 +8,7 @@ import type { Game } from '../sim/game';
 import { players } from '../sim/seats';
 import { armour, mark } from './creepInfo';
 import { h } from './dom';
-import { num, percent, plural } from './format';
+import { num, percent, plural, short as fmt } from './format';
 import './waveInfo.css';
 
 const AHEAD = 5;
@@ -51,6 +51,13 @@ function coatsNow(game: Game, wave: Wave): readonly ArmorType[] {
 }
 
 const coatLabel = (i: number, coats: readonly ArmorType[]) => (coats.length > 1 ? `Coat ${i + 1} of ${coats.length}` : 'Armour type');
+
+/** How far a wave has come, in a few words. */
+export function waveProgress({ testing, extra, wave, combat, state }: Game): string {
+  if (testing) return `${fmt(combat!.testScore)} of ${fmt(wave.hp)} damage`;
+  if (extra) return `${fmt(combat!.creeps[0]?.hp ?? wave.hp)} of ${fmt(wave.hp)} HP`;
+  return state.phase === 'wave' ? `${combat?.remaining ?? 0} of ${wave.count} left` : `${wave.count} × ${fmt(wave.hp)} HP`;
+}
 
 /** Folds out under the name of the wave. */
 export class WaveInfo {

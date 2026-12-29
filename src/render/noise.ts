@@ -15,3 +15,11 @@ export function noisePixels(size = 256): Uint8Array<ArrayBuffer> {
   }
   return px;
 }
+
+/** What the graphics card reads from the pixels at this place, in lattice units. */
+export function readNoise(px: Uint8Array, u: number, v: number): number {
+  const size = Math.sqrt(px.length), at = (t: number) => (t / NOISE_PERIOD) * size - 0.5, wrap = (t: number) => ((t % size) + size) % size;
+  const x = Math.floor(at(u)), y = Math.floor(at(v)), s = at(u) - x, t = at(v) - y;
+  const pixel = (dx: number, dy: number) => px[wrap(y + dy) * size + wrap(x + dx)];
+  return (pixel(0, 0) * (1 - s) + pixel(1, 0) * s) * (1 - t) + (pixel(0, 1) * (1 - s) + pixel(1, 1) * s) * t;
+}

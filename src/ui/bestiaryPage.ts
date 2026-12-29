@@ -4,6 +4,7 @@ import { BOSS_CONTROL } from '../data/balance';
 import { GEM_NAMES, TOWERS, type GemType } from '../data/towers';
 import { GILDED, isWild, KIND_INFO, PACKRAT, WAVES, type CreepKind as AnyKind, type WildKind as CreepKind, type Wave } from '../data/waves';
 import { Herd } from '../render/creatures';
+import { Pacer } from '../pacer';
 import { armorFactor } from '../sim/combat';
 import './bestiaryPage.css';
 import { armour, mark, MARKS } from './creepInfo';
@@ -176,6 +177,7 @@ class Portraits {
     for (const e of entries) this.visible[e.isIntersecting ? 'add' : 'delete'](e.target);
   });
   private frame = 0;
+  private readonly pacer = new Pacer();
 
   constructor() {
     this.renderer.setPixelRatio(1);
@@ -209,6 +211,7 @@ class Portraits {
     }
     const loop = (now: number) => {
       this.frame = requestAnimationFrame(loop);
+      if (!this.pacer.due(now, 30)) return;
       for (const kind of KINDS) if (this.visible.has(this.canvases.get(kind)!)) this.draw(kind, now / 1000);
     };
     this.frame = requestAnimationFrame(loop);

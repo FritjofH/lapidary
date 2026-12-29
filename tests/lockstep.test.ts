@@ -129,7 +129,7 @@ describe('a game together over the relay', () => {
     const table = new Table(3), [a, b, c] = table.players;
     table.playTo(4);
     b.say({ t: 'leave' }); b.leave();
-    for (let i = 0; i < 40_000 && a.copy.game.state.wave < 7; i++) table.beat();
+    table.playTo(7);
     expect([a.copy.game.state.wave, c.copy.game.state.wave]).toEqual([7, 7]);
     expect(a.prints.get(6)).toBe(c.prints.get(6));
     expect(table.again).toBe(0);

@@ -4,7 +4,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MAX_MVP, type Point } from '../data/balance';
 import { slateDef, type SlateKind } from '../data/slates';
 import { TOWERS, type Effect, type TowerDef } from '../data/towers';
-import type { CombatEvent } from '../sim/combat';
+import { isHuge, type CombatEvent, type Creep } from '../sim/combat';
+import type { Spot } from '../foe';
 import type { Game } from '../sim/game';
 import { inside, Track } from '../sim/grid';
 import type { Hover } from '../preview';
@@ -13,7 +14,7 @@ import type { GameState, Tower } from '../sim/state';
 import { buildBoard, MID, toWorld } from './board';
 import { CreepLights } from './creepLights';
 import { CreepView } from './creeps';
-import { Effects } from './effects';
+import { creepPosition, Effects } from './effects';
 import { SUN } from './gemMaterial';
 import { buildTower, type TowerModel } from './gemMeshes';
 import { Glows } from './glow';
@@ -22,6 +23,7 @@ import { GEM_COLORS } from './palette';
 import { Pool } from './pool';
 import { buildScenery } from './scenery';
 import { buildSlate, SlateView } from './slates';
+import './shadowEdge';
 import { StoneView } from './stones';
 
 const HOARD = new THREE.Color('#ffb040'), FIRE = new THREE.Color('#ff5a1a');
@@ -29,16 +31,18 @@ const PATH = new THREE.Color('#fff0c4'), PATH_NEW = new THREE.Color('#7df0c8');
 const HAZE = '#b5cfc0';
 const HOME = { target: [0, 0, 0.8], position: [0, 39, 25] } as const;
 
-function ringMesh(color: string, opacity: number) {
-  const mesh = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
+function ringMesh(color: string, opacity: number, inner = 0.975) {
+  const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, 1, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
   mesh.visible = false;
   return mesh;
 }
+/** Half the width of a creep, in cells. */
+const bodyOf = (c: Creep) => (isHuge(c) ? 1.2 : 0.45);
 const reach = (e: Effect) => ('radius' in e && e.k !== 'cleave' ? e.radius : 0);
 
 interface Ringed extends Point { def: TowerDef }
 
-export interface Frame { dt: number; alpha: number; selected: number | null; hover: Hover | null }
+export interface Frame { dt: number; alpha: number; selected: number | null; foe: Creep | null; hover: Hover | null }
 
 /** Draws a game. It reads the game and never changes it. */
 export class View {
@@ -62,6 +66,7 @@ export class View {
   private readonly ghost: THREE.Mesh;
   private readonly rangeRing = ringMesh('#fff1c9', 0.75);
   private readonly auraRing = ringMesh('#7df0c8', 0.6);
+  private readonly foeRing = ringMesh('#ffcf56', 0.95, 0.86);
   private readonly hoard: THREE.Object3D;
   private track: Track | null = null;
   private readonly sun = new THREE.DirectionalLight('#ffe9c2', 2.9);
@@ -93,7 +98,7 @@ export class View {
     this.addLights();
 
     const board = buildBoard();
-    this.scene.add(board, this.ground.mesh, this.scenery.root, this.rangeRing, this.auraRing);
+    this.scene.add(board, this.ground.mesh, this.scenery.root, this.rangeRing, this.auraRing, this.foeRing);
     this.hoard = board.getObjectByName('hoard')!;
     this.stones = new StoneView(this.scene);
     const arrow = new THREE.Shape([new THREE.Vector2(0.2, 0), new THREE.Vector2(-0.1, 0.13), new THREE.Vector2(-0.03, 0), new THREE.Vector2(-0.1, -0.13)]);
@@ -216,6 +221,14 @@ export class View {
     return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
   }
 
+  spotsOf(creeps: readonly Creep[], alpha: number): Spot[] {
+    const pixels = innerHeight / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    return creeps.map((creep) => {
+      const radius = bodyOf(creep), at = creepPosition(creep, alpha).add(new THREE.Vector3(0, radius * 0.6, 0)), away = at.distanceTo(this.camera.position), p = at.project(this.camera);
+      return { creep, x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight, radius: (radius * pixels) / away };
+    });
+  }
+
   clear() {
     for (const [id, model] of this.towers) this.removeTower(id, model.root);
     this.stones.clear();
@@ -224,7 +237,7 @@ export class View {
     this.drawnCells = null;
   }
 
-  render(game: Game, { dt, alpha, selected, hover }: Frame) {
+  render(game: Game, { dt, alpha, selected, foe, hover }: Frame) {
     this.time += dt;
     const combat = game.state.phase === 'wave' ? game.combat : null;
     this.glows.begin(this.camera);
@@ -232,6 +245,7 @@ export class View {
     this.syncBoard(game, hover, dt);
     this.slates.update(game.state.slates, this.time);
     this.syncRings(this.ringed(game.state, selected, hover));
+    this.syncFoe(foe, alpha);
     this.drawPath(game.route, hover);
     this.creeps.update(combat?.creeps ?? [], alpha, dt, this.camera);
     this.creepLights.update(combat?.creeps ?? [], alpha, this.time);
@@ -281,6 +295,7 @@ export class View {
     if (this.shake > 0.005) this.camera.position.add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(this.shake));
     this.shake *= Math.exp(-dt * 7);
     this.drawShadows();
+    this.scenery.show(this.camera, this.renderer.shadowMap.needsUpdate);
     this.renderer.render(this.scene, this.camera);
     this.camera.position.copy(home);
   }
@@ -347,6 +362,14 @@ export class View {
       ring.position.copy(toWorld(x, y, def.damage > 0 ? 0.07 : 0.12));
       ring.scale.setScalar(Math.max(radius, 0.01));
     }
+  }
+
+  /** On the ground, also below a flyer. */
+  private syncFoe(foe: Creep | null, alpha: number) {
+    this.foeRing.visible = foe !== null;
+    if (!foe) return;
+    this.foeRing.position.copy(creepPosition(foe, alpha)).setY(0.09);
+    this.foeRing.scale.setScalar(bodyOf(foe) * 1.35);
   }
 
   private drawPath(route: Point[], hover: Hover | null) {

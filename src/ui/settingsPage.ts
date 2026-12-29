@@ -9,7 +9,8 @@ type KeysOf<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[ke
 /** A control, and how to bring it back in line when a setting changes elsewhere, such as the M key. */
 interface Control { element: HTMLElement; sync: () => void }
 
-const QUALITIES: [Settings['quality'], string][] = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
+const QUALITY = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as const;
+const RATE = [['saving', 'Saver'], ['smooth', 'Smooth'], ['full', 'No limit']] as const;
 
 function slider(key: KeysOf<number>, label: string): Control {
   const id = `setting-${key}`;
@@ -33,13 +34,12 @@ function toggle(key: KeysOf<boolean>, label: string): Control {
   return { element: h('label', { class: 'setting toggle' }, label, input), sync: () => { input.checked = settings[key]; } };
 }
 
-function qualityChoice(): Control {
-  const inputs = QUALITIES.map(([value]) =>
-    h('input', { type: 'radio', name: 'setting-quality', value, onchange: () => changeSettings({ quality: value }) }));
-  const choices = QUALITIES.map(([, label], i) => h('label', {}, inputs[i], h('span', {}, label)));
-  const element = h('fieldset', { class: 'setting segments' },
-    h('legend', {}, 'Quality'), h('div', {}, ...choices), h('p', {}, 'Choose a lower setting if the game stutters.'));
-  return { element, sync: () => { for (const input of inputs) input.checked = input.value === settings.quality; } };
+function choice<K extends 'quality' | 'rate'>(key: K, title: string, options: readonly (readonly [Settings[K], string])[], hint: string): Control {
+  const inputs = options.map(([value]) =>
+    h('input', { type: 'radio', name: `setting-${key}`, value, onchange: () => changeSettings({ [key]: value }) }));
+  const choices = options.map(([, label], i) => h('label', {}, inputs[i], h('span', {}, label)));
+  const element = h('fieldset', { class: 'setting segments' }, h('legend', {}, title), h('div', {}, ...choices), h('p', {}, hint));
+  return { element, sync: () => { for (const input of inputs) input.checked = input.value === settings[key]; } };
 }
 
 function keyList() {
@@ -64,7 +64,9 @@ const group = (title: string, ...children: (Node | null)[]) => h('section', {}, 
 export function openSettings({ onClose, onAbandon }: { onClose?: () => void; onAbandon?: () => void } = {}): () => void {
   const sound = [slider('sound', 'Effects'), slider('music', 'Music'), toggle('muted', 'Mute everything')];
   const graphics = [
-    qualityChoice(), toggle('screenShake', 'Screen shake'),
+    choice('quality', 'Quality', QUALITY, 'Choose a lower setting if the game stutters.'),
+    choice('rate', 'Motion', RATE, 'Saver makes a battery last longer. No limit follows your screen and uses the most.'),
+    toggle('screenShake', 'Screen shake'),
     toggle('showPath', 'Path arrows'), toggle('damageNumbers', 'Damage numbers'), toggle('meter', 'Damage meter'),
   ];
   const play = [toggle('autoStart', 'Start the wave as soon as a gem is kept'), toggle('pointers', 'Show where teammates point')];

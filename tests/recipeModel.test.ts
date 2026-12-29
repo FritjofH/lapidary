@@ -98,6 +98,12 @@ describe('secret towers', () => {
     expect(JSON.parse(stored['lapidary.found'])).toEqual(['obsidian']);
   });
 
+  it('is named on a gem that helps build it once it was found', () => {
+    const [first, ...rest] = partsOf('obsidian'), s = stateWith(rest);
+    expect(m.wanted(s, first)).toBe('Last part for a secret tower');
+    m.discover('obsidian');
+    expect(m.wanted(s, first)).toBe(`Last part for ${TOWERS.obsidian.name}`);
+  });
   it('ignores towers that are not secret', () => {
     m.discover('silver');
     m.discover('nonsense');

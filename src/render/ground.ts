@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { SIZE, type Point } from '../data/balance';
 import { art } from './assets';
-import { NOISE_PERIOD, noisePixels } from './noise';
+import { NOISE_PERIOD, noisePixels, readNoise } from './noise';
 import { dirtMask, MASK_SIZE, shadeMask } from './dirt';
 
-const HALF = SIZE / 2, WORLD = 200;
+const HALF = SIZE / 2, WORLD = 200, BROAD_SIZE = 1024;
 const linear = (hex: string) => new THREE.Color(hex);
 
 /** Ground height: flat on the board, then hills that never rise high enough to hide it. */
@@ -19,7 +19,7 @@ const PARS = /* glsl */ `
 varying vec3 vGround;
 uniform sampler2D uMask, uGrass, uDirt, uGrassN, uDirtN;
 uniform vec3 uSun, uMid, uDeep, uDry, uClay, uEarth, uCursor;
-uniform sampler2D uNoise;
+uniform sampler2D uNoise, uBroad;
 float noise2(vec2 p) { return texture2D(uNoise, p / ${NOISE_PERIOD.toFixed(1)}).r; }
 float gDirt;`;
 
@@ -27,25 +27,31 @@ float gDirt;`;
 const COLOR = /* glsl */ `
 {
   vec2 p = vGround.xz;
-  float broad = noise2(p * 0.13) * 0.6 + noise2(p * 0.37 + 7.0) * 0.4;
+  vec2 slow = texture2D(uBroad, p / ${WORLD.toFixed(1)} + 0.5).rg;
+  float broad = slow.r;
   float stroke = noise2(p * vec2(1.6, 2.3) + broad * 4.0);
   // Two sizes of the same photo: the small one is crisp up close, the large one from above.
   float far = texture2D(uGrass, p.yx * 0.047).r;
   float blades = texture2D(uGrass, p * 0.21).r * 0.5 + far * 0.5;
-  float soil = texture2D(uDirt, p * 0.17).r * 0.5 + texture2D(uDirt, p.yx * 0.06).r * 0.5;
   broad += (far - 0.5) * 0.5;
   vec3 grass = mix(uDeep, uMid, smoothstep(0.2, 0.55, broad + (stroke - 0.5) * 0.3));
   grass = mix(grass, uSun, smoothstep(0.5, 0.85, broad + (stroke - 0.5) * 0.35));
-  grass = mix(grass, uDry, smoothstep(0.72, 0.95, noise2(p * 0.21 + 31.0)) * 0.45);
+  grass = mix(grass, uDry, smoothstep(0.72, 0.95, slow.g) * 0.45);
   grass *= 0.52 + blades * 1.25;
-  vec3 dirt = mix(uEarth, uClay, smoothstep(0.25, 0.75, soil * 0.6 + stroke * 0.4)) * (0.5 + soil * 0.95);
   vec2 cell = (p + ${HALF.toFixed(1)}) / ${SIZE.toFixed(1)};
   vec2 inside = step(vec2(0.0), cell) * step(cell, vec2(1.0));
   vec4 mask = texture2D(uMask, cell) * inside.x * inside.y;
   float edge = mask.r + (blades - 0.5) * 0.45 + (stroke - 0.5) * 0.3;
   gDirt = smoothstep(0.42, 0.62, edge) * step(0.02, mask.r);
   grass *= 1.0 - 0.3 * smoothstep(0.1, 0.42, edge) * step(0.02, mask.r);
-  diffuseColor.rgb = mix(grass, dirt, gDirt) * (1.0 - 0.5 * mask.g);
+  // Most of the ground is grass, so soil is worked out only where it shows. Inside a branch the slopes have to be given.
+  vec2 dx = dFdx(p), dy = dFdy(p);
+  if (gDirt > 0.0) {
+    float soil = textureGrad(uDirt, p * 0.17, dx * 0.17, dy * 0.17).r * 0.5 + textureGrad(uDirt, p.yx * 0.06, dx.yx * 0.06, dy.yx * 0.06).r * 0.5;
+    vec3 dirt = mix(uEarth, uClay, smoothstep(0.25, 0.75, soil * 0.6 + stroke * 0.4)) * (0.5 + soil * 0.95);
+    grass = mix(grass, dirt, gDirt);
+  }
+  diffuseColor.rgb = grass * (1.0 - 0.5 * mask.g);
   // The grid is only there while building, around the cursor.
   vec2 line = abs(fract(p + 0.5) - 0.5);
   float grid = 1.0 - smoothstep(0.015, 0.045, 0.5 - max(line.x, line.y));
@@ -55,9 +61,25 @@ const COLOR = /* glsl */ `
 
 const NORMAL = /* glsl */ `
 {
-  vec3 bump = mix(texture2D(uGrassN, vGround.xz * 0.21).xyz, texture2D(uDirtN, vGround.xz * 0.17).xyz, gDirt) * 2.0 - 1.0;
+  vec2 at = vGround.xz, dx = dFdx(at), dy = dFdy(at);
+  vec3 bump = texture2D(uGrassN, at * 0.21).xyz;
+  if (gDirt > 0.0) bump = mix(bump, textureGrad(uDirtN, at * 0.17, dx * 0.17, dy * 0.17).xyz, gDirt);
+  bump = bump * 2.0 - 1.0;
   normal = normalize(normal + (viewMatrix * vec4(bump.x, 0.0, -bump.y, 0.0)).xyz * 0.55);
 }`;
+
+/** The slow changes of colour, worked out once for the whole ground: red for light and dark, green for dry patches. */
+function broadTexture(noise: Uint8Array) {
+  const px = new Uint8Array(BROAD_SIZE * BROAD_SIZE * 2);
+  for (let i = 0; i < BROAD_SIZE * BROAD_SIZE; i++) {
+    const x = (((i % BROAD_SIZE) + 0.5) / BROAD_SIZE - 0.5) * WORLD, y = ((Math.floor(i / BROAD_SIZE) + 0.5) / BROAD_SIZE - 0.5) * WORLD;
+    px[i * 2] = readNoise(noise, x * 0.13, y * 0.13) * 0.6 + readNoise(noise, x * 0.37 + 7, y * 0.37 + 7) * 0.4;
+    px[i * 2 + 1] = readNoise(noise, x * 0.21 + 31, y * 0.21 + 31);
+  }
+  const texture = new THREE.DataTexture(px, BROAD_SIZE, BROAD_SIZE, THREE.RGFormat);
+  Object.assign(texture, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, needsUpdate: true });
+  return texture;
+}
 
 export class Ground {
   readonly mesh: THREE.Mesh;
@@ -87,10 +109,10 @@ export class Ground {
   private material() {
     const grey = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1), map = (name: Parameters<typeof art.map>[0]) => ({ value: art.map(name) ?? grey });
     grey.needsUpdate = true;
-    const noise = new THREE.DataTexture(noisePixels(), 256, 256, THREE.RedFormat);
+    const pixels = noisePixels(), noise = new THREE.DataTexture(pixels, 256, 256, THREE.RedFormat);
     Object.assign(noise, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, needsUpdate: true });
     const uniforms = {
-      uNoise: { value: noise },
+      uNoise: { value: noise }, uBroad: { value: broadTexture(pixels) },
       uMask: { value: this.mask }, uGrass: map('grass'), uDirt: map('dirt'), uGrassN: map('grass-normal'), uDirtN: map('dirt-normal'), uCursor: { value: this.cursor },
       uSun: { value: linear('#8f9f52') }, uMid: { value: linear('#5f8043') }, uDeep: { value: linear('#42663d') }, uDry: { value: linear('#b3a35c') },
       uClay: { value: linear('#c09a6c') }, uEarth: { value: linear('#86653f') },

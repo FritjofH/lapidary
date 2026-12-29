@@ -15,12 +15,12 @@
 .foe dt { font-size: 12px; color: var(--dim); }
 .foe dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .foe dd small { font-weight: 500; font-size: 12px; color: var(--dim); }
-.foe .match { display: grid; gap: 4px; }
-.foe .match li:not(:first-child) { display: grid; grid-template-columns: max-content 1fr auto; gap: 8px; }
-.foe .match .dim { min-width: 52px; white-space: nowrap; }
-.foe .match .attack { margin: 0; gap: 3px; white-space: nowrap; font-size: 13px; }
-.foe .match .gems :is(img, svg) { width: 17px; height: 17px; }
-.foe .match + .match { padding-top: 8px; border-top: 1px dashed var(--line); }
+:is(.foe, .creature) .match { display: grid; gap: 4px; }
+:is(.foe, .creature) .match li:not(:first-child) { display: grid; grid-template-columns: max-content 1fr auto; gap: 8px; }
+:is(.foe, .creature) .match .dim { min-width: 52px; white-space: nowrap; }
+:is(.foe, .creature) .match .attack { margin: 0; gap: 3px; white-space: nowrap; font-size: 13px; }
+:is(.foe, .creature) .match .gems :is(img, svg) { width: 17px; height: 17px; }
+:is(.foe, .creature) .match + .match { padding-top: 8px; border-top: 1px dashed var(--line); }
 .foe .ahead { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
 .foe .ahead li { display: grid; grid-template-columns: 20px 16px 1fr auto; align-items: center; gap: 0 6px; }
 .foe .ahead li > :last-child { font-size: 13px; text-align: right; }

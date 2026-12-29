@@ -37,7 +37,6 @@ function around(turn: number, out: number): [number, number] {
 
 function grow(g: Growth, seed: number, root: THREE.Object3D) {
   const props = new Props(g.name, g.style, g.count, root), dummy = new THREE.Object3D();
-  props.begin();
   for (let i = 0; i < g.count; i++) {
     const n = seed * 1000 + i, [x, z] = around(hash(n), g.near + (g.far - g.near) * hash(n + 0.31) ** 1.6);
     if (!g.front && z > HALF - 4) continue;
@@ -47,12 +46,20 @@ function grow(g: Growth, seed: number, root: THREE.Object3D) {
     dummy.updateMatrix();
     props.add(dummy.matrix);
   }
-  props.end();
+  return props;
 }
 
 /** The meadow and forest round the board. */
 export function buildScenery() {
   const root = new THREE.Group();
-  GROWTH.forEach((g, i) => grow(g, i + 1, root));
-  return { root, update: (time: number) => blowWind(time) };
+  const plants = GROWTH.map((g, i) => grow(g, i + 1, root)), view = new THREE.Frustum(), matrix = new THREE.Matrix4();
+  return {
+    root, update: (time: number) => blowWind(time),
+    /** To be called when the camera is in place. Shadows need the plants outside the view too. */
+    show(camera: THREE.Camera, withShadows: boolean) {
+      camera.updateMatrixWorld();
+      view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      for (const p of plants) p.show(withShadows ? null : view);
+    },
+  };
 }
