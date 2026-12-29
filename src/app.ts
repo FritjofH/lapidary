@@ -335,7 +335,9 @@ export class App {
   }
 
   private react(e: CombatEvent) {
-    if (e.type !== 'shot') audio.play(e.type === 'hit' && e.crit ? 'crit' : e.type);
+    if (e.type === 'hit') audio.hit(e.kind, e.damage / WAVES[this.game.state.wave - 1].hp, e.crit);
+    else if (e.type === 'death') audio.play(e.creep.kind === 'boss' ? 'fall' : 'death');
+    else if (e.type !== 'shot') audio.play(e.type);
     if (settings.damageNumbers) this.floaters.show(e, this.view);
   }
 }
